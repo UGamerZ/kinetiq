@@ -54,11 +54,17 @@ blood pkg lock
 test -s package.lock
 if [[ -n "$pin" ]]; then
     grep -F "url: \"$url\"" package.lock
+    grep -F 'version: "0.1.0"' package.lock
     grep -F 'path: "pkg/core"' package.lock
     grep -F "commit: \"$rev\"" package.lock
     grep -Eq 'hash: "blake3:[0-9a-f]{64}"' package.lock
     grep -F 'caps: [.Clock, .Scheduler]' package.lock
     if [[ $1 == --tag ]]; then grep -F 'ref: "refs/tags/v0.1.0"' package.lock; fi
+    # A second machine has the lockfile, but no dependency checkout or receipt.
+    cp package.lock "$tmp/original.lock"
+    export BLOOD_PKG_CACHE="$tmp/second-cache"
+    blood pkg fetch
+    cmp "$tmp/original.lock" package.lock
 fi
 blood --frozen check
 blood --frozen build hello_events.main -o "$tmp/hello"

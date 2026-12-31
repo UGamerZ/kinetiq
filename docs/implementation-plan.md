@@ -10,4 +10,4 @@
 - [x] D / M6 ← M4 — SP-07 and T16, ship adapter only if all nine broker scenarios pass.
 - [ ] E — complete release acceptance with the hosted matrix, actual tag import, license decision and owner sign-off.
 
-These checkpoints track local implementation and review. Hosted target execution, upstream HTTPS and release tag installation are still pending. See [release acceptance](release-notes.md).
+These checkpoints track local implementation and review. The first [Core run](https://github.com/UGamerZ/kinetiq/actions/runs/53030098420) passed the HTTPS consumer on both platforms but failed at cold model setup. [RabbitMQ](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed. A complete rerun is required after the model fix. See [release acceptance](release-notes.md).

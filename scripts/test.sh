@@ -21,12 +21,16 @@ case "$#:${1-}" in
     0:) ;;
     1:--release)
         test_timeout=60
-        suite 35 --release --engine native
+        suite 37 --release --engine native
         exit 0
         ;;
     1:--model)
         cd model
-        blood --frozen pkg fetch
+        # A fresh runner has no local receipt for the locked verify package.
+        # Fetch only during this step. Refuse lockfile changes before compiling.
+        cp package.lock "$log"
+        blood pkg fetch
+        cmp "$log" package.lock
         blood --frozen check
         blood --frozen lint
         suite 4 --engine vm
@@ -40,9 +44,9 @@ case "$#:${1-}" in
 esac
 
 suite 7 --engine vm --tag pure
-suite 35 --engine native
+suite 37 --engine native
 for width in 1 2 4; do
-    BLOOD_THREADS=$width suite 24 --engine native kinetiq_testing
+    BLOOD_THREADS=$width suite 26 --engine native kinetiq_testing
 done
 (
     cd spikes/language

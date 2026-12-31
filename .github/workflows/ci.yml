@@ -1,6 +1,7 @@
 name: Core
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -20,12 +21,16 @@ jobs:
       BLOOD_NO_VERDICT_CACHE: "1"
       BLOOD_TOOLCHAIN_AUTO: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Install Blood 0.0.28
         run: |
-          uname -sm
+          case "$RUNNER_OS:$(uname -sm)" in
+            "Linux:Linux x86_64"|"macOS:Darwin arm64") uname -sm ;;
+            *) echo "Unexpected runner on $RUNNER_OS: $(uname -sm)" >&2; exit 1 ;;
+          esac
           clang --version
           scripts/install-blood.sh
           echo "$HOME/.local/kinetiq-blood" >> "$GITHUB_PATH"
@@ -49,9 +54,12 @@ jobs:
           if [[ "$GITHUB_REPOSITORY" == 'UGamerZ/kinetiq' ]]; then
             scripts/external.sh --tag --github
           fi
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
+      - name: Verify benchmark data and source fingerprints
+        if: runner.os == 'Linux'
+        run: scripts/check-recordings.sh
       - name: Exercise benchmark harness
         run: scripts/bench.sh --smoke
       - name: Check live queues, FIFO sequences and latency histograms

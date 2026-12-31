@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify the current broker first, then restore the original serial inputs in isolation.
+# Restore historical inputs in a throwaway copy, including in a source archive.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 data=benchmarks/results/serial
@@ -10,8 +10,6 @@ verify_hashes() {
         shasum -a 256 -c "$1"
     fi
 }
-python3 scripts/verify-results.py --broker "$data/validated-broker" --allocator benchmarks/results/allocator
-verify_hashes "$data/validated-broker/sources.sha256"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/pkg" "$tmp/examples"
@@ -20,6 +18,9 @@ cp -R pkg/{core,rabbitmq} "$tmp/pkg/"
 cp -R examples/rabbitmq_demo "$tmp/examples/"
 cd "$tmp"
 git init --quiet
+git apply "$data/pre-gate-fixes.patch"
+python3 scripts/verify-results.py --broker "$data/validated-broker" --allocator benchmarks/results/allocator
+verify_hashes "$data/validated-broker/sources.sha256"
 git apply "$data/measured-inputs.patch"
 python3 scripts/verify-results.py --live "$data/live" --bursts "$data/bursts" --broker "$data/rabbitmq"
 verify_hashes "$data/rabbitmq/sources.sha256"

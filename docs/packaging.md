@@ -57,7 +57,7 @@ Expect `orders.created: 2 deliveries completed`. A local `.Path` source requires
 
 ## Git distribution
 
-`scripts/external.sh --git` tests a standalone consumer against the current local HEAD through a `.Git` dependency. It starts with an empty package cache, checks the URL, path, commit, hash format and capability grants in the resulting lock, builds the application and verifies both deliveries. An uncommitted change is visible only to the local workspace mode.
+`scripts/external.sh --git` tests a standalone consumer against the current local HEAD through a `.Git` dependency. It starts with an empty package cache, checks the URL, path, version, commit, hash format and capability grants in the resulting lock, restores from that lock into a second empty cache, verifies an identical lock, builds the application and verifies both deliveries. An uncommitted change is visible only to the local workspace mode.
 
 With an existing local `v0.1.0` tag at HEAD, run `scripts/external.sh --tag` to verify the tag and resolved commit through the local Git transport. Neither mode creates a tag or commit. The hosted workflow also runs `scripts/external.sh --git --github` on public pushes to the upstream repository and `scripts/external.sh --tag --github` on the release tag. Both fetch through HTTPS and require that the matching revision is available on GitHub.
 

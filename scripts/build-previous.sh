@@ -17,6 +17,7 @@ cp -R sustained "$tmp/sustained"
 cd "$tmp"
 # First restore the files that changed after the serial measurements.
 git init --quiet
+git apply --include='pkg/core/*' "$root/benchmarks/results/serial/pre-gate-fixes.patch"
 git apply --include='pkg/core/*' --include='sustained/*' "$root/benchmarks/results/serial/measured-inputs.patch"
 patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/reviewed-core.patch"
 metadata="$root/benchmarks/results/live/64/environment.json"

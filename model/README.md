@@ -1,11 +1,12 @@
 # Tiny admission model
 
-The first-party `verify` library is an optional test dependency, locked to the Blood 0.0.28 tag. It carries no host grants. Run `scripts/test.sh --model` from the repository root to check the lockfile and require at least four successful tests per engine with no skips or refusals. The initial fetch needs access to the official Blood repository.
+The first-party `verify` library is an optional test dependency, locked to the Blood 0.0.28 tag. It carries no host grants. Run `scripts/test.sh --model` from the repository root to check the lockfile and require at least four successful tests per engine with no skips or refusals. The initial fetch needs access to the official Blood repository. Blood 0.0.28 cannot populate an empty package cache with `--frozen`. The script checks that fetching keeps the committed lockfile byte-identical before proceeding.
 
 To run the individual commands from this directory, use the following.
 
 ```sh
-blood --frozen pkg fetch
+blood pkg fetch
+git diff --exit-code HEAD -- package.lock
 blood --frozen check
 blood --frozen lint
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --timeout 45 --engine vm

@@ -56,6 +56,37 @@ test "T08 cancellation closes intake before sweeping a nonempty route" {
     }
 }
 
+test "T08 external stop cancels a scheduled retry before the next attempt" {
+    provide { PauseAt(kinetiq.Stage.Retrying), std.tasks.PoolTasks } {
+        let c = config("busy")
+        c.retry.initial_ms = 2000
+        let e = kinetiq.open<u64>([c], kinetiq.Limits { shutdown_ms: 20 })?
+        defer kinetiq.release(move e)
+        assert e.start() == .Started
+        assert e.try_publish(order(1)).status == .Accepted
+        let calls = std.sync.Atomic.new<u64>(0)
+        scope {
+            let job = fork {
+                kinetiq.serve(e) { _event, _id, _attempt =>
+                    let _ = calls.fetch_add(1, .Relaxed)
+                    kinetiq.Outcome.Retryable("again")
+                }
+            }
+            let retrying = Pause.arrived()
+            let m = e.metrics("busy") ?? kinetiq.Counters {}
+            let stopped = e.stop()
+            Pause.resume()
+            let r = std.tasks.Task.join_ok(move job)
+            check_terminal(r)
+            assert retrying && stopped && r.observer_errors == 0
+            assert m.attempts == 1 && m.retries == 1 && m.in_flight == 1 && m.queued == 0
+            assert r.accepted == 1 && r.cancelled == 1 && r.attempts == 1 && r.retries == 1
+            assert calls.load(.Acquire) == 1
+            assert r.elapsed_ms < 2000
+        }
+    }
+}
+
 test "T09 cancellation before a Started observer returns skips side effects" {
     provide { PauseAt(kinetiq.Stage.Started), std.tasks.PoolTasks } {
         let e = kinetiq.open<u64>([config("busy")], kinetiq.Limits { shutdown_ms: 0 })?

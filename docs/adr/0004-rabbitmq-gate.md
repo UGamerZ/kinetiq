@@ -21,7 +21,7 @@ The first upstream run refused four tests while Clang was unavailable. With Clan
 
 ## T16 evidence
 
-`scripts/broker.sh` on Linux x86_64, Blood 0.0.28, Docker 29.9.2, RabbitMQ 4.4.2. Eight fresh native Blood tests passed plus the process checks. No substitute for a live broker in this script. Hosted CI has not run here.
+The [hosted RabbitMQ run on 64cc3de](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed eight native Blood tests plus the process checks. The suite now includes a ninth native test that removes a dead-letter destination. All nine native tests and the process checks passed locally using `scripts/broker.sh` on Linux x86_64 with Blood 0.0.28, Docker 29.9.2 and RabbitMQ 4.4.2. The nine acceptance criteria below span both the native suite and the process checks.
 
 | §6.4 | Local result | Evidence |
 |---|---|---|
@@ -29,11 +29,17 @@ The first upstream run refused four tests while Clang was unavailable. With Clan
 | 2 | Passed | Both queues deliver the same 32 unique IDs and corresponding typed values exactly once in this run. Two consumers on the first split them 16 each. The second drains all 32 through the adapter. |
 | 3 | Passed | Confirmed routable message, two mandatory returns sharing one event ID, NACK from reject-publish overflow, and Unknown after suspending the broker past the confirm deadline. After resume, the uncertain event arrives once. The queue ends with zero ready and zero unacked. A disabled destination reports Unavailable. |
 | 4 | Passed | Kill this test's consumer after the handler marker and before ACK. Replacement reports redelivered true. |
-| 5 | Passed | Retry twice with one event ID then succeed. Permanent and exhausted cases generate one dead letter each. |
+| 5 | Passed | Retry twice with one event ID then succeed. Permanent and exhausted cases generate one dead letter each when the destination is available. The missing-destination check below establishes the limit of that guarantee. |
 | 6 | Passed | Broker closes connections during handling. Recovery creates generation 2, redelivers and ACKs. A separate handler cancellation closes without ACK and the next channel redelivers. Settlement with the wrong generation fails. |
 | 7 | Passed | Two competing consumers hold one each while 30 stay ready. Four windows of eight confirm successfully. A ninth offer in one window is refused before sending. |
 | 8 | Passed | Malformed JSON, excess bytes, unknown key, wire version, extra fields, schema version and mismatched message ID produce seven DLQ entries and zero handler calls. Assert the exact failure class with otherwise valid properties. |
-| 9 | Passed locally | The script stages a new workspace, verifies three locked dependencies, checks, lints, builds and runs against a new disposable broker. |
+| 9 | Passed | The script stages a new workspace, verifies three locked dependencies, checks, lints, builds and runs against a new disposable broker. |
+
+## Missing dead-letter destination
+
+The [integration test](../../pkg/rabbitmq/integration_tests.blood) confirms publication of one event to `kinetiq.q.audit_dlx`. Each pull declares the destination before receiving the event, so the test deletes its own empty `kinetiq.dead.audit_dlx` inside the handler. The handler returns a permanent failure. The adapter reports `Nacked` after a single attempt. Recreating the destination leaves both queues empty.
+
+[The harness](../../scripts/broker.sh) checks the broker state immediately after the native tests and again after the process checks. RabbitMQ 4.4.2 reports durable classic queues on the pinned image. In the healthy control, `kinetiq.dead.retry` retains two failures. In the missing-destination case, the recreated DLQ and its source have zero ready and zero unacknowledged messages on both checks. This evidence applies to the tested default queue type and broker settings. The adapter leaves queue type selection to RabbitMQ.
 
 ## Single-delivery pulls
 

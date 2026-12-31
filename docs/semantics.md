@@ -2,7 +2,9 @@
 
 ## Admission
 
-One engine routes by exact event key and version. The compiler checks the payload at publication and at the handler. A broadcast offers a separate owned copy to each matching subscription in declaration order. There is no rollback across queues. The result can mix Accepted, Full and Closed when capacity or shutdown intervenes. An empty match is NoRoute. A failed offer never consumes the caller's original envelope. The publisher decides whether to retry a target. Sending to the whole topology again can duplicate work.
+One engine routes by exact event key and version. The compiler checks the payload at publication and at the handler. A broadcast offers a separate owned copy to each matching subscription in declaration order. There is no rollback across queues. The result can mix Accepted, Full and Closed when capacity or shutdown intervenes. A failed offer never consumes the caller's original envelope. The publisher decides whether to retry a target. Sending to the whole topology again can duplicate work.
+
+An unmatched key, version or subscription ID yields NoRoute while the engine is Running. Before start, during drain and after shutdown, the same offer yields Closed. The engine checks the phase and counts the rejection under the same lock as start and stop. The observer runs after the lock is released.
 
 A reservation counts one delivery across queuing, execution and retry. Reservation and enqueue take place together under a mutex. Publishing may contend for this lock but never waits for queue space or a handler. The same API is safe for handler publication. Cycles require a finite application-level stopping rule. During drain downstream publications to that engine see Closed.
 

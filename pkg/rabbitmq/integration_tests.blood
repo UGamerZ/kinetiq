@@ -283,3 +283,30 @@ test "a failed settlement may only replay the original delivery" {
         assert found is .Some(r) && r.redelivered && r.disposition == .Acked
     }
 }
+
+test "NACK cannot ensure retention when the dead-letter queue is missing" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("audit_dlx")
+        s.declare(ch)?
+        assert publish(conn, s.route, sample(s, 77))? == .Confirmed
+        let removed = false
+        let result = consume_one<u64>(conn, s, 2000, 1) { event, id, attempt =>
+            if event.event_id != "event-77" || attempt != 1 || id != "audit_dlx" { return .Cancelled }
+            // The pull declares the DLQ on entry. Remove only this test's queue
+            // after delivery and before the adapter can NACK the original.
+            let deleted = try ch.queue_delete(s.dead_queue())
+            removed = deleted is .Ok(0)
+            .Permanent("invalid")
+        }?
+        assert removed
+        assert result is .Some(r) && r.attempts == 1 && r.disposition == .Nacked("invalid")
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+        s.declare(ch)?
+        assert ch.queue_declare_passive(s.dead_queue())?.message_count == 0
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+    }
+}

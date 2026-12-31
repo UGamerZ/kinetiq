@@ -50,7 +50,30 @@ if [[ ${1:-} == --bench ]]; then
     exit 0
 fi
 blood --frozen test --engine native --timeout 60 pkg/rabbitmq/integration_tests.blood 2>&1 | tee tests.log
-grep -Eq 'executed=8 passed=8 failed=0 skipped=0 refused=0' tests.log
+grep -Eq 'executed=9 passed=9 failed=0 skipped=0 refused=0' tests.log
+
+# Check the actual queue type and durability on this image. The healthy retry
+# destination retains two failures. Recreating the missing DLQ recovers none.
+check_dead_letters() {
+    docker_local exec "$container" rabbitmqctl -q --no-table-headers list_queues \
+        name type durable messages_ready messages_unacknowledged arguments |
+        awk '
+            BEGIN {
+                ready["kinetiq.q.retry"] = ready["kinetiq.q.audit_dlx"] = 0
+                ready["kinetiq.dead.retry"] = 2
+                ready["kinetiq.dead.audit_dlx"] = 0
+            }
+            $1 in ready {
+                print
+                if (NF < 5 || $2 != "classic" || $3 != "true" || $4 != ready[$1] || $5 != 0) bad = 1
+                seen[$1]++
+            }
+            END {
+                for (queue in ready) if (seen[queue] != 1) bad = 1
+                exit bad
+            }'
+}
+check_dead_letters
 ./demo publish order-basic
 ./demo consume | tee received
 grep -q 'handling order-basic for billing, attempt 1' received
@@ -108,4 +131,5 @@ grep -q 'Confirmation.Unknown' timeout.log
 grep -q 'handling order-uncertain for billing, attempt 1' uncertain
 docker_local exec "$container" rabbitmqctl -q --no-table-headers list_queues name messages_ready messages_unacknowledged \
     | awk '$1 == "kinetiq.q.billing" && $2 == "0" && $3 == "0" { ok = 1 } END { exit !ok }'
+check_dead_letters
 echo 'RabbitMQ integration and process checks passed'

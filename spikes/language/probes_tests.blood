@@ -68,16 +68,29 @@ test "SP04 drain two full queues" {
     }
 }
 
+priv struct RetryOrder { id: str, payload: Order }
+
+priv fn bill_with_transient_failure(event: RetryOrder, mut calls: u64) -> u64 needs { Tax } fails { Invalid } {
+    assert event.id == "order-A" && event.payload.cents == 13
+    calls += 1
+    if calls == 1 { fail Invalid {} }
+    bill(event.payload)?
+}
+
 @tag("sim")
 test "SP05 simulated retry and cancel" {
     provide { std.tasks.Tasks.Deterministic, std.tasks.SimClock, Fixed } {
         scope {
             let before = std.sys.Clock.now()
-            assert (try bill(Order { cents: 0 })).is_err()
+            let event = RetryOrder { id: "order-A", payload: Order { cents: 13 } }
+            let calls: u64 = 0
+            assert (try bill_with_transient_failure(event, mut calls)).is_err()
+            assert calls == 1
             std.tasks.sleep(std.time.millis(10))?
             let elapsed = std.sys.Clock.now() - before
             assert elapsed == 10000000
-            assert bill(Order { cents: 1 })? == 2
+            assert bill_with_transient_failure(event, mut calls)? == 26
+            assert calls == 2
             let token = std.tasks.scope_token()
             token.cancel()
             assert token.is_cancelled()
@@ -89,10 +102,14 @@ test "SP05 native token and controlled time" {
     provide { std.tasks.PoolTasks, std.sys.Clock.Test, Fixed } {
         scope {
             let before = std.sys.Clock.Test.reading()
-            assert (try bill(Order { cents: 0 })).is_err()
+            let event = RetryOrder { id: "order-A", payload: Order { cents: 13 } }
+            let calls: u64 = 0
+            assert (try bill_with_transient_failure(event, mut calls)).is_err()
+            assert calls == 1
             std.sys.Clock.Test.advance(std.time.millis(10))
             assert std.sys.Clock.Test.reading() - before == 10000000
-            assert bill(Order { cents: 1 })? == 2
+            assert bill_with_transient_failure(event, mut calls)? == 26
+            assert calls == 2
             let token = std.tasks.scope_token()
             token.cancel()
             assert token.is_cancelled()

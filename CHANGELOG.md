@@ -17,6 +17,12 @@
 - Rejected malformed delivery metadata before transport dispatch and checked the complete retry and failure notification sequence.
 - Added sequential performance runs, scheduler diagnostics and an [allocator sensitivity experiment](docs/adr/0008-allocator-sensitivity.md) with a below-target 16 KiB replication.
 
+### Acceptance checks
+
+- Fixed cold installs of the admission model and verified Git dependency restore in a second empty cache.
+- Closed unmatched routes during shutdown and checked interruption of a scheduled retry from another task.
+- Tested RabbitMQ dead lettering with the destination missing. Checked the queue type, durability and outstanding messages on the broker.
+
 ### Pre-release review
 
 - Fixed a race in which a handler could report success after the drain deadline if the alarm task had not run.

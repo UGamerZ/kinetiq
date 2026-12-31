@@ -19,7 +19,7 @@ All names below belong to `kinetiq` unless qualified. The linked sources are the
 | Limits.pending | 4,096 | positive, shared by all routes in one engine |
 | Limits.shutdown_ms | 10,000 | 0 for immediate cancellation, ≤86,400,000 |
 
-For multiple typed engines, call [`validate_topology(groups)`](../pkg/core/topology.blood) at the composition root with one list of subscriptions per payload family. It rejects empty groups, duplicate IDs anywhere, and a schema key bound to different groups. Multiple subscribers within one group may share the key. This optional check does not discover engines created elsewhere.
+For multiple typed engines, call [`validate_topology(groups)`](../pkg/core/topology.blood) at the composition root with one list of subscriptions per payload family. It rejects empty groups, duplicate IDs within and across groups, and a schema key bound to different groups. Multiple subscribers within one group may share the key. Each engine checks only its own subscriptions and limits on open. Divide the application's worker and pending delivery budgets among the engines before opening them.
 
 `validate(configs, limits)` returns the worker count or fails with `ConfigError`. `open<T>(configs, limits)` runs validation and takes an independent copy of the settings. Use owned, portable, shareable, cloneable payloads. The compiler rejects incompatible event types, views in channels, dropped engine handles and non-shareable services in worker closures. Check these refusals with `scripts/negative.sh`.
 
@@ -30,7 +30,7 @@ For multiple typed engines, call [`validate_topology(groups)`](../pkg/core/topol
 | `e.start()` | Started, AlreadyRunning or Closed |
 | `e.try_publish(event)` | Receipt with Accepted, Partial or Rejected and ordered Target records |
 | `e.try_publish_into(event, mut targets)` | Admission and ordered results in a caller-owned `Vec<kinetiq.Target>` |
-| `e.try_publish_to(id, event)` | One matching ID and key, otherwise NoRoute |
+| `e.try_publish_to(id, event)` | One target for the requested ID and key |
 | `e.metrics(id)` | Optional Counters snapshot for a registered ID |
 | `e.report()` | Aggregate ShutdownReport with current phase, outstanding and terminal counts |
 | `e.stop()` | True only on transition from Running to Draining |
@@ -38,7 +38,7 @@ For multiple typed engines, call [`validate_topology(groups)`](../pkg/core/topol
 
 Publish borrows the envelope. The ordinary receipt owns its results. To avoid allocating a fresh vector on every call in a loop, declare `let targets = Vec.new<kinetiq.Target>()` once per producer and pass `mut targets` to `try_publish_into`. Each call clears and refills the vector, even for a complete refusal. Inspect it before the next call. Retain a copy when individual results must outlive the buffer. See the [mixed-route example test](../pkg/testing/contract_tests.blood).
 
-Each target carries `id` and `status`. If nothing matches, the single NoRoute target contains the requested ID or an empty string for broadcast. NoRoute counts once at engine level. The associated rejection notice uses empty labels and version zero.
+Each target carries `id` and `status`. An unmatched offer returns Rejected with one target containing the requested ID or an empty string for broadcast. Its status is NoRoute while Running and Closed in Configuring, Draining and Stopped. The engine counts one rejection and emits a notice with empty labels and version zero.
 
 ## [Worker and observation](../pkg/core/execution.blood)
 

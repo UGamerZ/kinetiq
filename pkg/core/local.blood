@@ -209,16 +209,18 @@ priv fn offer<T: std.Portable + std.Clone>(e: Engine<T>, event: Envelope<T>, onl
         targets.push(Target { id: c.id.clone(), status })
     }
     if targets.is_empty() {
+        // Order unmatched offers with start and stop before invoking the observer.
+        let status = e.state.with { mut s =>
+            s.unknown += 1
+            if s.phase == .Running { Status.NoRoute } else { Status.Closed }
+        }
         // Never turn untrusted route names into metric labels.
         let observed = Hooks.observe(Notice {
             stage: .Rejected, subscription_id: "", key: EventKey { name: "", version: 0 },
             event_id: event.event_id.clone(), attempt: 0
         })
-        e.state.with { mut s =>
-            s.unknown += 1
-            if !observed { s.unknown_observer_errors += 1 }
-        }
-        targets.push(Target { id: (only ?? "").clone(), status: .NoRoute })
+        if !observed { e.state.with { mut s => s.unknown_observer_errors += 1 } }
+        targets.push(Target { id: (only ?? "").clone(), status })
     }
     if accepted == 0 { .Rejected } else if accepted == targets.len() { .Accepted } else { .Partial }
 }
