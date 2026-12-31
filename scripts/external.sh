@@ -42,8 +42,8 @@ Package {
     name: "hello_events"
     entry: "hello_events.main"
     $pin
-    caps: [.Stdio, .Scheduler]
-    deps: [Dep { name: "kinetiq", source: $source, caps: [] }]
+    caps: [.Stdio, .Scheduler, .Clock]
+    deps: [Dep { name: "kinetiq", source: $source, caps: [.Clock, .Scheduler] }]
 }
 MANIFEST
 blood pkg lock

@@ -1,10 +1,10 @@
 Package {
     name: "rabbitmq_demo"
     entry: "rabbitmq_demo.main"
-    caps: [.Clock, .Env, .Fs, .Net, .Random, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Net, .Random, .Stdio, .Scheduler]
     deps: [
-        Dep { name: "kinetiq" }
-        Dep { name: "kinetiq_rabbitmq", caps: [.Clock, .Fs, .Net, .Random] }
+        Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }
+        Dep { name: "kinetiq_rabbitmq", caps: [.Clock, .Fs, .Net, .Random, .Scheduler] }
         Dep {
             name: "amqp"
             source: .Git { url: "https://github.com/infinitytmbots/amqp.blood", rev: "bc7b6aa00649a130ac9950269734cf713ec6d738" }

@@ -1,7 +1,6 @@
 Package {
     name: "kinetiq_testing"
     version: "0.1.0"
-    caps: []
-    test_caps: [.Scheduler, .Clock]
-    deps: [Dep { name: "kinetiq", caps: [] }]
+    caps: [.Clock, .Scheduler]
+    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
 }

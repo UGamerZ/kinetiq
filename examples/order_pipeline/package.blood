@@ -1,6 +1,6 @@
 Package {
     name: "order_pipeline"
     entry: "order_pipeline.main"
-    caps: [.Stdio, .Scheduler]
-    deps: [Dep { name: "kinetiq", caps: [] }]
+    caps: [.Stdio, .Scheduler, .Clock]
+    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
 }

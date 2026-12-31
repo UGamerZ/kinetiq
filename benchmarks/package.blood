@@ -2,5 +2,5 @@ Package {
     name: "benchmarks"
     entry: "benchmarks.main"
     caps: [.Clock, .Scheduler, .Stdio, .Env]
-    deps: [Dep { name: "kinetiq", caps: [] }]
+    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
 }
