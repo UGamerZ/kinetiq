@@ -57,8 +57,8 @@ Expect `orders.created: 2 deliveries completed`. A local `.Path` source requires
 
 ## Git distribution
 
-`scripts/external.sh --git` tests a standalone consumer against the current local HEAD through a `.Git` dependency and verifies the resolved commit in the generated lock. CI runs this on each selected revision. An uncommitted change is visible only to the local workspace mode.
+`scripts/external.sh --git` tests a standalone consumer against the current local HEAD through a `.Git` dependency. It starts with an empty package cache, checks the URL, path, commit, hash format and capability grants in the resulting lock, builds the application and verifies both deliveries. An uncommitted change is visible only to the local workspace mode.
 
-With an existing local `v0.1.0` tag at HEAD, run `scripts/external.sh --tag` to verify the tag and resolved commit through the local Git transport. Neither mode creates a tag or commit.
+With an existing local `v0.1.0` tag at HEAD, run `scripts/external.sh --tag` to verify the tag and resolved commit through the local Git transport. Neither mode creates a tag or commit. The hosted workflow also runs `scripts/external.sh --git --github` on public pushes to the upstream repository and `scripts/external.sh --tag --github` on the release tag. Both fetch through HTTPS and require that the matching revision is available on GitHub.
 
 No remote release is assumed. Once the owner has published a verified `v0.1.0` tag, use a standalone manifest with the same grants as above and replace only the dependency source with `.Git { url: "https://github.com/UGamerZ/kinetiq.git", path: "pkg/core", tag: "v0.1.0" }`. That tag installation remains unverified until the release exists. Review the resolved commit and content hash in `package.lock` before accepting changes. Pin the compiler in the application's standalone `package.blood` or its enclosing `workspace.blood` with `blood toolchain use 0.0.28`.

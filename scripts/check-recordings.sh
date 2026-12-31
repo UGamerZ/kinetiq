@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
-# Reconstruct the benchmark inputs preceding the Git grants fix in a scratch copy.
+# Verify the current broker first, then restore the original serial inputs in isolation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+data=benchmarks/results/serial
+verify_hashes() {
+    if command -v sha256sum >/dev/null; then
+        sha256sum -c "$1"
+    else
+        shasum -a 256 -c "$1"
+    fi
+}
+python3 scripts/verify-results.py --broker "$data/validated-broker"
+verify_hashes "$data/validated-broker/sources.sha256"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/pkg" "$tmp/examples"
@@ -9,7 +19,7 @@ cp -R benchmarks sustained scripts package.lock "$tmp/"
 cp -R pkg/{core,rabbitmq} "$tmp/pkg/"
 cp -R examples/rabbitmq_demo "$tmp/examples/"
 cd "$tmp"
-data=benchmarks/results/serial
-patch -p1 --batch --fuzz=0 < "$data/measured-inputs.patch"
+git init --quiet
+git apply "$data/measured-inputs.patch"
 python3 scripts/verify-results.py --live "$data/live" --bursts "$data/bursts" --broker "$data/rabbitmq"
-sha256sum -c "$data/rabbitmq/sources.sha256"
+verify_hashes "$data/rabbitmq/sources.sha256"

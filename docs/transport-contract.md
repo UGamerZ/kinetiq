@@ -2,7 +2,7 @@
 
 The portable unit is an owned `Envelope<T>` and the binding shape is `(Envelope<T>, str, u64) -> Outcome`. The ID, key, version, application timestamps and trace links survive attempts. The subscription ID and attempt number describe a delivery. `Delivery<T>` optionally adds a generation, delivery tag and redelivery flag.
 
-[Pure dispatch](../pkg/core/transport.blood) verifies a delivery's expected schema and mandatory metadata before calling the binding. Each adapter must also enforce its own encoding limits and provenance before invocation. Core receives typed objects in memory, so no JSON work is required locally. The [RabbitMQ codec](../pkg/rabbitmq/codec.blood) owns the strict wire format.
+[Pure dispatch](../pkg/core/transport.blood) checks mandatory metadata before calling the binding. An invalid event key, blank subscription ID, empty event ID or attempt zero returns `Malformed`. A well-formed key that differs from the expected key returns `UnsupportedSchema`. Each adapter must also enforce its own encoding limits and provenance before invocation. Core receives typed objects in memory, so no JSON work is required locally. The [RabbitMQ codec](../pkg/rabbitmq/codec.blood) owns the strict wire format.
 
 | Operation | In memory | RabbitMQ |
 |---|---|---|

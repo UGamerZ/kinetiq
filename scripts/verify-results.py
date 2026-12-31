@@ -4,6 +4,7 @@
 import argparse
 import csv
 from hashlib import sha256
+from datetime import datetime, timedelta
 import json
 from math import isfinite
 from pathlib import Path
@@ -94,21 +95,34 @@ def check_sample(r, name, live, line):
     require(r["deliveries_s"] == round(done * 1e9 / elapsed) > 0, f"{line} wrong delivery rate")
 
 
+def compare_pairs(values, baseline, name):
+    ratios = [r["deliveries_s"] / b["deliveries_s"] for r, b in zip(values, baseline, strict=True)]
+    hits = sum(x >= 0.70 for x in ratios)
+    print(f"    {name}/raw by trial {min(ratios):.1%}–{max(ratios):.1%} • "
+          f"{hits}/{len(ratios)} at least 70%")
+
+
 def verify(directory, size=None):
     live = size is not None
     meta = json.loads((directory / "environment.json").read_text())
     check_sources(meta, live)
+    width = 2 if live else 4
+    require(meta["blood"].startswith("blood 0.0.28 ") and meta["blood_threads"] == str(width),
+            "wrong toolchain or Blood thread count")
     if live:
         require(meta["payload_bytes"] == [size] and meta["runs"] == 5 and
                 meta["warmup_ms"] == 5000 and meta["requested_ms"] == 20000 and
-                meta["workers"] == 1 and meta["queue_capacity"] == 64, "wrong live settings")
+                meta["workers"] == 1 and meta["queue_capacity"] == 64 and
+                len(set(meta["affinity"])) == 2 and
+                meta["build"] == "blood --frozen build sustained.main --opt 3", "wrong live settings")
         for k in ("binary_sha256", "before_sha256", "original_sha256"):
             require(re.fullmatch("[0-9a-f]{64}", meta[k]), f"invalid {k}")
         require(len({meta["binary_sha256"], meta["before_sha256"], meta["original_sha256"]}) == 3,
                 "identical comparison binaries")
         engines, profiles, runs = ["raw", "original", "before", "core", "reuse"], [size], 5
     else:
-        require(meta["warmup_events"] == 1000 and meta["repeats"] == 15, "wrong burst settings")
+        require(meta["warmup_events"] == 1000 and meta["repeats"] == 15 and
+                meta["build_flags"] == "--frozen build benchmarks.main --opt 3", "wrong burst settings")
         engines, profiles, runs = ["raw", "core"], list(BURSTS), 15
 
     groups = {(p, e): [] for p in profiles for e in engines}
@@ -119,6 +133,7 @@ def verify(directory, size=None):
         profile = profiles[slot // len(engines)]
         engine = engines[(slot + trial) % len(engines)]
         line = f"samples.csv:{i + 2}"
+        require(row["pool_width"] == width, f"{line} wrong runtime pool width")
         require(row["trial"] == trial + 1 and row["engine"] == engine and
                 (live or row["profile"] == profile), f"{line} wrong trial, profile or rotation")
         check_sample(row, profile, live, line)
@@ -144,6 +159,14 @@ def verify(directory, size=None):
         if live:
             reused = rates[p, "reuse"]
             print(f"  {p}  {reused:,} reuse deliveries/s • {reused / rates[p, 'raw']:.1%} of raw")
+            for mode in ("core", "reuse"):
+                compare_pairs(groups[p, mode], groups[p, "raw"], mode)
+    if live:
+        keys = ("binary_sha256", "before_sha256", "original_sha256", "blood", "clang",
+                "cpu", "affinity", "os", "commit")
+        started = datetime.fromisoformat(meta["started_utc"])
+        duration = timedelta(microseconds=sum(r["child_ns"] for r in samples) // 1000)
+        return tuple(meta[k] for k in keys), started, started + duration
 
 
 def broker(directory):
@@ -184,12 +207,18 @@ def main():
         jobs.append((args.broker, "broker"))
         if (args.broker / "isolated").is_dir():
             jobs.append((args.broker / "isolated", "broker"))
+    previous = None
     for directory, size in jobs:
         try:
             if size == "broker":
                 broker(directory)
             else:
-                verify(directory, size)
+                evidence = verify(directory, size)
+                if evidence and previous:
+                    require(previous[0] == evidence[0], "different live binaries or hosts across sizes")
+                    require(previous[2] <= evidence[1],
+                            "live window overlaps the preceding size or the host clock moved backwards")
+                previous = evidence
         except (OSError, KeyError, ValueError, TypeError, OverflowError, csv.Error) as exc:
             raise SystemExit(f"{directory}: {exc}") from exc
 

@@ -40,8 +40,9 @@ pub fn settlement(proof: Evidence, generation: u64, outcome: Outcome) -> Settlem
 
 pub fn dispatch<T>(delivery: Delivery<T>, expected: EventKey,
     handler: (Envelope<T>, str, u64) -> Outcome from { handler }) -> Outcome fails { TransportError } {
+    if !valid_key(delivery.envelope.key) || delivery.subscription_id.trim().is_empty() ||
+        delivery.attempt == 0 || delivery.envelope.event_id.is_empty() { fail .Malformed }
     if delivery.envelope.key != expected { fail .UnsupportedSchema }
-    if delivery.attempt == 0 || delivery.envelope.event_id.is_empty() { fail .Malformed }
     handler(delivery.envelope, delivery.subscription_id, delivery.attempt).clone()
 }
 

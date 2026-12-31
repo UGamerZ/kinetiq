@@ -34,14 +34,24 @@ jobs:
       - name: Test native and deterministic behavior
         run: scripts/test.sh
       - name: Run the native suite with release optimizations
-        run: blood --frozen test --release --engine native --timeout 60
+        run: scripts/test.sh --release
       - name: Verify a separate consumer
         run: |
           scripts/external.sh
           scripts/external.sh --git
+      - name: Verify the GitHub dependency on a public push
+        if: github.event_name == 'push' && github.repository == 'UGamerZ/kinetiq' && github.event.repository.private == false
+        run: scripts/external.sh --git --github
       - name: Test the tagged package
         if: github.ref == 'refs/tags/v0.1.0'
-        run: scripts/external.sh --tag
+        run: |
+          scripts/external.sh --tag
+          if [[ "$GITHUB_REPOSITORY" == 'UGamerZ/kinetiq' ]]; then
+            scripts/external.sh --tag --github
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Exercise benchmark harness
         run: scripts/bench.sh --smoke
       - name: Check live queues, FIFO sequences and latency histograms
@@ -50,10 +60,4 @@ jobs:
         if: runner.os == 'Linux'
         run: scripts/stress.sh
       - name: Exhaustive bounded admission model
-        working-directory: model
-        run: |
-          blood pkg fetch
-          blood --frozen check
-          blood --frozen lint
-          blood --frozen test --engine vm
-          blood --frozen test --engine native
+        run: scripts/test.sh --model

@@ -102,9 +102,11 @@ scripts/check-recordings.sh
 
 ### Source and binary identity
 
-The measured sources were committed in `70e4d1f`. Fetched-package checks then exposed missing Clock and Scheduler grants, corrected in `20d7f66`. No executable Blood implementation changed. The [recording check](../scripts/check-recordings.sh) restores the exact measured manifests and previous-build script in a temporary copy, then verifies all source fingerprints and the raw data. Fresh runs use the current manifests and are verified directly by the runner.
+The measured sources were committed in `70e4d1f`. Fetched-package checks then exposed missing Clock and Scheduler grants, corrected in `20d7f66`. No executable Blood implementation changed. The [recording check](../scripts/check-recordings.sh) restores the measured manifests, transport helper, policy tests and previous-build script in a temporary copy, then verifies all source fingerprints and the raw data. Fresh runs use the current manifests and are verified directly by the runner.
 
-Rebuilding in both trees on the same Linux toolchain and comparing with `cmp` produced identical executables. The two historical Core binaries also reproduced their recorded digests. The [comparison hashes](../benchmarks/results/serial/rebuild.sha256) identify these builds. The historical results predate the first commit, so their recorded commit fields remain null.
+Rebuilding before and after the grants change on the same Linux toolchain and comparing with `cmp` produced identical executables. A subsequent fix in transport dispatch changed the broker binary. Both local benchmarks and both historical builds were again byte-identical. The [comparison hashes](../benchmarks/results/serial/rebuild.sha256) identify all builds. The [broker report](rabbitmq.md) includes a separate full run with the fix. The historical results predate the first commit, so their recorded commit fields remain null.
+
+The recording check compares the configured and observed pool widths, source digests, binary identity across payload sizes, trial rotation, counts and calculated summaries. It prints the paired ranges and counts above the 70% reference even when individual trials miss it. For each live size it sums the child process durations, adds this lower bound to the recorded UTC start, and checks that the next size did not start earlier. The check can detect inconsistent time records. It cannot establish host exclusivity or account for a wall-clock adjustment.
 
 ## Measurement contract
 

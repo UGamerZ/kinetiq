@@ -2,12 +2,12 @@
 
 | Target | Status for this local candidate |
 |---|---|
-| Debian 13 Linux x86-64 | Passed Core, examples, standalone workspace import, stress, measurements and live RabbitMQ |
+| Debian 13 Linux x86-64 | Passed Core, examples, standalone workspace and local Git imports, stress, measurements and live RabbitMQ |
 | macOS 15 Apple silicon | Required CI job configured, not run locally |
 | Linux arm64 | Best effort, installer recognizes it, not run |
 | Windows and WebAssembly | Outside the supported runtime matrix |
 | Hosted CI | Three workflows statically checked, no hosted execution |
-| Remote Git tag consumer | Not run, repository has no published release |
+| GitHub HTTPS and release tag consumer | Not run, upstream checks pending and no published release |
 | RabbitMQ 4.4.2, one private Docker node | Local Linux acceptance passed |
 | Remote TLS, failover cluster, trusted durability across broker restarts | Not verified |
 

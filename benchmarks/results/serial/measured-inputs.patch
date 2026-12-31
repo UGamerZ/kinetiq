@@ -39,6 +39,44 @@ index 1c8bbdb..b7eb9fd 100644
 +    caps: []
 +    test_caps: [.Clock, .Scheduler]
  }
+diff --git b/pkg/core/policy_tests.blood a/pkg/core/policy_tests.blood
+index 9ff8685..9a71936 100644
+--- b/pkg/core/policy_tests.blood
++++ a/pkg/core/policy_tests.blood
+@@ -51,18 +51,5 @@ test "transport keeps type identity checks and generation evidence" {
+     assert settlement(proof, 5, .Cancelled)? == .LeaveUnacked
+     assert (try settlement(proof, 6, result)) is .Err(.StaleGeneration)
+     assert (try dispatch(msg, EventKey { name: "mail.ready", version: 2 }, accept_text)) is .Err(.UnsupportedSchema)
+-    msg.subscription_id = "  "
+-    assert (try dispatch(msg, key, accept_text)) is .Err(.Malformed)
+-    msg.subscription_id = "mail"
+-    msg.attempt = 0
+-    assert (try dispatch(msg, key, accept_text)) is .Err(.Malformed)
+-    msg.attempt = 1
+-    msg.envelope.event_id = ""
+-    assert (try dispatch(msg, key, accept_text)) is .Err(.Malformed)
+-    msg.envelope.event_id = "m1"
+-    for invalid in [EventKey { name: "mail.ready", version: 0 }, EventKey { name: "mail.*", version: 1 }] {
+-        msg.envelope.key = invalid.clone()
+-        assert (try dispatch(msg, invalid, accept_text)) is .Err(.Malformed)
+-    }
+     assert !local_capabilities().confirms
+ }
+diff --git b/pkg/core/transport.blood a/pkg/core/transport.blood
+index 2ff38c2..98d46ac 100644
+--- b/pkg/core/transport.blood
++++ a/pkg/core/transport.blood
+@@ -40,9 +40,8 @@ pub fn settlement(proof: Evidence, generation: u64, outcome: Outcome) -> Settlem
+ 
+ pub fn dispatch<T>(delivery: Delivery<T>, expected: EventKey,
+     handler: (Envelope<T>, str, u64) -> Outcome from { handler }) -> Outcome fails { TransportError } {
+-    if !valid_key(delivery.envelope.key) || delivery.subscription_id.trim().is_empty() ||
+-        delivery.attempt == 0 || delivery.envelope.event_id.is_empty() { fail .Malformed }
+     if delivery.envelope.key != expected { fail .UnsupportedSchema }
++    if delivery.attempt == 0 || delivery.envelope.event_id.is_empty() { fail .Malformed }
+     handler(delivery.envelope, delivery.subscription_id, delivery.attempt).clone()
+ }
+ 
 diff --git b/pkg/rabbitmq/package.blood a/pkg/rabbitmq/package.blood
 index 76adba1..7ddb03c 100644
 --- b/pkg/rabbitmq/package.blood
@@ -57,14 +95,16 @@ index 76adba1..7ddb03c 100644
              name: "amqp"
              source: .Git { url: "https://github.com/infinitytmbots/amqp.blood", rev: "bc7b6aa00649a130ac9950269734cf713ec6d738" }
 diff --git b/scripts/build-previous.sh a/scripts/build-previous.sh
-index 29f4f86..4db915f 100755
+index f2b2d8e..4db915f 100755
 --- b/scripts/build-previous.sh
 +++ a/scripts/build-previous.sh
-@@ -15,7 +15,6 @@ mkdir "$tmp/pkg"
+@@ -15,9 +15,6 @@ mkdir "$tmp/pkg"
  cp -R pkg/core "$tmp/pkg/core"
  cp -R sustained "$tmp/sustained"
  cd "$tmp"
--patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/prior-grants.patch"
+-# First restore the files that changed after the serial measurements.
+-git init --quiet
+-git apply --include='pkg/core/*' --include='sustained/*' "$root/benchmarks/results/serial/measured-inputs.patch"
  patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/reviewed-core.patch"
  metadata="$root/benchmarks/results/live/64/environment.json"
  if [[ $version == original ]]; then

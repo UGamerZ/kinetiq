@@ -68,6 +68,8 @@ The [serial comparison](docs/sustained.md) measures complete deliveries through 
 ```sh
 scripts/check.sh
 scripts/test.sh
+scripts/test.sh --release
+scripts/test.sh --model
 scripts/external.sh
 scripts/bench.sh --smoke
 scripts/sustained.sh --smoke

@@ -121,19 +121,34 @@ test "T06 T07 T12 attempt identity terminal sink hooks metrics" {
         let tape = Tape.read()
         assert tape.failures.len() == 2
         assert tape.failures[0].event_id == "order-1" && tape.failures[0].attempts == 1
+        assert tape.failures[0].subscription_id == "sink"
         assert tape.failures[0].reason == "bad data"
         assert tape.failures[1].subscription_id == "sink" && tape.failures[1].attempts == 3
-        let calls: u64 = 0
-        for notice in tape.events {
+        assert tape.failures[1].event_id == "order-2" && tape.failures[1].reason == "busy"
+        // Intake closed before this single worker began, so the entire trace
+        // is ordered. Retrying identifies the attempt that just failed.
+        let expected: Vec<(kinetiq.Stage, str, u64)> = [
+            (.Enqueued, "order-0", 0), (.Enqueued, "order-1", 0), (.Enqueued, "order-2", 0),
+            (.Started, "order-0", 1), (.Retrying, "order-0", 1),
+            (.Started, "order-0", 2), (.Retrying, "order-0", 2),
+            (.Started, "order-0", 3), (.Succeeded, "order-0", 3),
+            (.Started, "order-1", 1), (.Failed, "order-1", 1),
+            (.Started, "order-2", 1), (.Retrying, "order-2", 1),
+            (.Started, "order-2", 2), (.Retrying, "order-2", 2),
+            (.Started, "order-2", 3), (.Failed, "order-2", 3),
+            (.Shutdown, "", 0)
+        ]
+        assert tape.events.len() == expected.len()
+        for i in 0..expected.len() {
+            let notice = tape.events[i]
+            let (stage, event_id, attempt) = expected[i]
             assert notice.subscription_id == "sink" && notice.key == key()
-            if notice.stage == .Started && notice.event_id == "order-0" {
-                calls += 1
-                assert notice.attempt == calls
-            }
+            assert notice.stage == stage && notice.event_id == event_id && notice.attempt == attempt
         }
-        assert calls == 3
         let m = e.metrics("sink") ?? kinetiq.Counters {}
         assert m.queued == 0 && m.in_flight == 0 && m.accepted == m.completed + m.failed
+        assert m.attempts == r.attempts && m.retries == r.retries
+        assert m.completed == r.completed && m.failed == r.failed
     }
 }
 

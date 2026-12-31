@@ -4,6 +4,8 @@ Run `scripts/stress.sh` from the workspace root on Linux. It sets `BLOOD_THREADS
 
 For independent heap checks the script also runs `blood --frozen --json profile stress.main --heap-live --runs 1 --warmup 0 -- N` with increasing workloads. It rejects the wrong target, failed execution, incomplete traces and nonzero live allocation counts or bytes. Each run is a fresh native executable invocation. Local results below used Blood 0.0.28, Clang 19.1.7, Debian 13 x86-64, five visible CPUs, and an uncommitted development snapshot. The Core and stress sources were unchanged through this run. `LC_ALL=C sh -c "sha256sum pkg/core/*.blood stress/*.blood | sha256sum"` identified the measured snapshot (commit `70e4d1f`, before the manifest grants correction) as `2df3fd6c0b946493f4c0fba300106d0fb915838f3a790ccf7ba4c8627d730c2c`.
 
+After the transport metadata fix, the three 1,024-cycle processes again completed 16,384 deliveries each. The 64, 256 and 1,024-cycle profiles reached 74,928, 74,050 and 75,602 live bytes at peak, respectively. Each had zero tracked allocations and bytes at exit with zero dropped events.
+
 ## Native RSS samples (bytes)
 
 | Cycle | Process 1 | Process 2 | Process 3 |

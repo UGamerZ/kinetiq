@@ -2,6 +2,11 @@
 # T14. Build the public quickstart as a separate consumer with no repository store.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
+usage() {
+    echo "usage: scripts/external.sh [--git|--tag] [--github]" >&2
+    exit 2
+}
+if (( $# > 2 )) || { (( $# == 2 )) && [[ $2 != --github || -z $1 ]]; }; then usage; fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/kinetiq-import.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/app"
@@ -17,6 +22,8 @@ case ${1:-} in
         ;;
     --git|--tag)
         # In CI this exercises fetched-package enforcement on the actual commit.
+        url="file://$root"
+        if [[ ${2:-} == --github ]]; then url='https://github.com/UGamerZ/kinetiq.git'; fi
         rev=$(git -C "$root" rev-parse --verify HEAD)
         ref="rev: \"$rev\""
         if [[ $1 == --tag ]]; then
@@ -29,12 +36,9 @@ case ${1:-} in
         git init --quiet
         export BLOOD_PKG_CACHE="$tmp/cache"
         pin='toolchain: "0.0.28"'
-        source=".Git { url: \"file://$root\", path: \"pkg/core\", $ref }"
+        source=".Git { url: \"$url\", path: \"pkg/core\", $ref }"
         ;;
-    *)
-        echo "usage: scripts/external.sh [--git|--tag]" >&2
-        exit 2
-        ;;
+    *) usage ;;
 esac
 
 cat > "$tmp/app/package.blood" <<MANIFEST
@@ -49,7 +53,11 @@ MANIFEST
 blood pkg lock
 test -s package.lock
 if [[ -n "$pin" ]]; then
+    grep -F "url: \"$url\"" package.lock
+    grep -F 'path: "pkg/core"' package.lock
     grep -F "commit: \"$rev\"" package.lock
+    grep -Eq 'hash: "blake3:[0-9a-f]{64}"' package.lock
+    grep -F 'caps: [.Clock, .Scheduler]' package.lock
     if [[ $1 == --tag ]]; then grep -F 'ref: "refs/tags/v0.1.0"' package.lock; fi
 fi
 blood --frozen check

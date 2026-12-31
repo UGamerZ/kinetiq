@@ -14,6 +14,7 @@
 - Added cross-engine topology checks, caller-owned publication results and independent worker counters.
 - Closed admission on parent cancellation and prevented a late handler start after a synchronous observer.
 - Bounded reconnect attempts and guarded uncertain broker settlements.
+- Rejected malformed delivery metadata before transport dispatch and checked the complete retry and failure notification sequence.
 - Added sequential performance runs and scheduler diagnostics in [the report](docs/sustained.md).
 
 ### Pre-release review

@@ -5,8 +5,9 @@
 - [x] B / M3 ← M2 — retry, sink, hooks and metrics FR-06/07/09/10, T06/07/12.
 - [x] C / M4 ← M3 — transport and test support FR-11/12, external import T14.
 - [x] C / M5 local — examples, streaming and burst comparisons, docs, CI configuration and fresh native repeats.
-- [ ] C / release matrix — run hosted CI including Apple silicon and validate Git installation on the reviewed revision.
+- [x] C / local package — build a standalone Git dependency from a fresh shallow clone and verify the resolved commit and grants.
+- [ ] C / release matrix — run hosted CI including Apple silicon and validate upstream HTTPS installation on the reviewed revision.
 - [x] D / M6 ← M4 — SP-07 and T16, ship adapter only if all nine broker scenarios pass.
 - [ ] E — complete release acceptance with the hosted matrix, actual tag import, license decision and owner sign-off.
 
-These checkpoints track local implementation and review. Hosted target execution, actual Git/tag import and publication are still pending. See [release acceptance](release-notes.md).
+These checkpoints track local implementation and review. Hosted target execution, upstream HTTPS and release tag installation are still pending. See [release acceptance](release-notes.md).
