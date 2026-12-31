@@ -10,6 +10,8 @@ Each throughput cell is the median of five separate processes with 5 s warm-up a
 | [1 KiB](../benchmarks/results/serial/live/1024/samples.csv) | 622,023 | 473,544 | 670,417 | 605,756 | 97.4% | 622,918 | 100.1% |
 | [16 KiB](../benchmarks/results/serial/live/16384/samples.csv) | 377,324 | 72,420 | 416,406 | 319,715 | 84.7% | 288,497 | 76.5% |
 
+**Reproducibility warning.** A later [allocator investigation](adr/0008-allocator-sensitivity.md) used the same executable, affinity and timing. The eight-run 16 KiB default ratio was **65.7%**, compared with 84.7% above. A higher heap trim threshold raised it to 74.0% at the cost of worse tail latency. Keep both default comparisons when evaluating the 70% reference.
+
 **Original** uses the Core from the initial finite-burst measurements. **Reviewed** is the previous candidate with separate admission and worker locks. **Core** is the current ordinary `try_publish` path. **Reuse** uses `try_publish_into` with one caller-owned vector. Raw uses `std.sync.Channel` directly. Ratios divide throughput medians. The ordinary Core completed 227,685,549 measured deliveries across 15 windows with FIFO, payload and terminal accounting checks. The single-worker data say nothing about horizontal scaling. See [finite bursts](benchmarks.md) for the other workloads.
 
 | Payload | Mode | Paired ratio to raw | Trials ≥70% |

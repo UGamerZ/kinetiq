@@ -56,7 +56,7 @@ def rows(path):
         for line, row in enumerate(reader, 2):
             require(None not in row and None not in row.values(), f"{path.name}:{line} ragged row")
             for key, value in row.items():
-                if key in ("profile", "engine"):
+                if key in ("profile", "engine", "trim"):
                     continue
                 decimal = key.endswith(("_ms", "_pct")) or (key == "deliveries_s" and "ack_p99_ns" in fields)
                 number = float(value) if decimal else int(value)
@@ -65,21 +65,21 @@ def rows(path):
             yield row
 
 
-def check_sample(r, name, live, line):
+def check_sample(r, name, live, line, *, warmup_ms=5000, requested_ms=20000):
     for metric in ("admit" if live else "enqueue", "e2e"):
         ranks = (50, 95, 99, 999) if live else (50, 95, 99)
         values = [r[f"{metric}_p{rank}_ns"] for rank in ranks]
         require(values == sorted(values) and values[0] > 0, f"{line} invalid {metric} percentiles")
     if live:
         elapsed, done = r["elapsed_ns"], r["completed"]
-        require(elapsed >= 20_000_000_000 and r["warmup_accepted"] > 0, f"{line} short window")
+        require(elapsed >= requested_ms * 1_000_000 and r["warmup_accepted"] > 0, f"{line} short window")
         require(r["payload_bytes"] == name and r["accepted"] == done > 0 and
                 r["offers"] == done + r["full"] and
                 r["full_pct"] == round(100 * r["full"] / r["offers"], 4), f"{line} invalid counts")
         require(r["blocked"] <= min(done, r["full"]) and
                 r["longest_streak"] <= r["full"] and
                 r["pauses"] * 16 <= r["full"] and r["pause_ns"] <= elapsed and
-                r["child_ns"] >= elapsed + 5_000_000_000 and
+                r["child_ns"] >= elapsed + warmup_ms * 1_000_000 and
                 r["throttled_periods"] <= r["cpu_periods"] and r["steal_ticks"] <= r["total_ticks"],
                 f"{line} invalid scheduler or backpressure observations")
     else:
@@ -169,6 +169,60 @@ def verify(directory, size=None):
         return tuple(meta[k] for k in keys), started, started + duration
 
 
+def audit_allocator(directory, *, sizes, runs, warmup_ms, requested_ms):
+    meta = json.loads((directory / "environment.json").read_text())
+    check_sources(meta, live=True)
+    require(meta["libc"][0] == "glibc" and meta["setting"] == "MALLOC_TRIM_THRESHOLD_" and
+            meta["threshold"] == 8 * 1024 * 1024 and meta["runs"] == runs and
+            meta["payload_bytes"] == sizes and meta["affinity"] and len(set(meta["affinity"])) == 2 and
+            meta["blood_threads"] == "2" and meta["queue_capacity"] == 64 and meta["workers"] == 1 and
+            meta["warmup_ms"] == warmup_ms and meta["requested_ms"] == requested_ms,
+            "wrong allocator probe settings")
+    script = ROOT / "scripts/allocator-probe.py"
+    require(sha256(script.read_bytes()).hexdigest() == meta["script_sha256"], "probe fingerprint differs")
+    modes = [("core", "default"), ("raw", "8MiB"), ("raw", "default"), ("core", "8MiB")]
+    samples = list(rows(directory / "samples.csv"))
+    expected = len(sizes) * runs * len(modes)
+    require(len(samples) == expected, f"expected {expected} probe samples")
+    groups = {}
+    for i, row in enumerate(samples):
+        step, slot = divmod(i, len(modes))
+        size_index, trial = divmod(step, runs)
+        size = sizes[size_index]
+        engine, setting = modes[(slot + trial) % len(modes)]
+        line = f"samples.csv:{i + 2}"
+        require((row["trial"], row["engine"], row["trim"], row["pool_width"]) ==
+                (trial + 1, engine, setting, 2), f"{line} unexpected allocator probe rotation")
+        check_sample(row, size, True, line, warmup_ms=warmup_ms, requested_ms=requested_ms)
+        groups.setdefault((size, engine, setting), []).append(row["deliveries_s"])
+    print(f"{directory} • {expected} allocator observations")
+    for size in sizes:
+        for engine in ("core", "raw"):
+            baseline = groups[size, engine, "default"]
+            tuned = groups[size, engine, "8MiB"]
+            wins = sum(a > b for a, b in zip(tuned, baseline, strict=True))
+            print(f"  {size} {engine} • default {median(baseline):,.1f}/s • "
+                  f"8 MiB {median(tuned):,.1f}/s • higher in {wins}/{runs} pairs")
+        for setting in ("default", "8MiB"):
+            core, raw = (groups[size, mode, setting] for mode in ("core", "raw"))
+            hits = sum(c / r >= 0.70 for c, r in zip(core, raw, strict=True))
+            print(f"  {size} {setting} • Core/raw {median(core)/median(raw):.1%} • "
+                  f"{hits}/{runs} at least 70%")
+    return meta
+
+
+def verify_allocator(directory):
+    short = audit_allocator(directory / "short", sizes=[16384, 1024, 64],
+                            runs=4, warmup_ms=500, requested_ms=3000)
+    long = audit_allocator(directory / "long", sizes=[16384],
+                           runs=8, warmup_ms=5000, requested_ms=20000)
+    for key in ("binary_sha256", "commit", "libc", "blood", "clang", "affinity", "cpu", "os"):
+        require(short[key] == long[key], f"different {key} in allocator runs")
+    for n in SIZES:
+        live = json.loads((ROOT / "benchmarks/results/serial" / "live" / str(n) / "environment.json").read_text())
+        require(live["binary_sha256"] == long["binary_sha256"], "different binary in serial run")
+
+
 def broker(directory):
     samples = list(rows(directory / "roundtrips.csv"))
     require(len(samples) == 5, "expected five broker processes")
@@ -192,8 +246,9 @@ def main():
     parser.add_argument("--live", type=Path, help="live directory or one of its size subdirectories")
     parser.add_argument("--bursts", type=Path, help="review-bursts directory")
     parser.add_argument("--broker", type=Path, help="broker round-trip directory")
+    parser.add_argument("--allocator", type=Path, help="recorded short and long glibc comparisons")
     args = parser.parse_args()
-    if not (args.live or args.bursts or args.broker):
+    if not (args.live or args.bursts or args.broker or args.allocator):
         parser.error("provide at least one results directory")
     jobs = []
     if args.live:
@@ -207,11 +262,15 @@ def main():
         jobs.append((args.broker, "broker"))
         if (args.broker / "isolated").is_dir():
             jobs.append((args.broker / "isolated", "broker"))
+    if args.allocator:
+        jobs.append((args.allocator, "allocator"))
     previous = None
     for directory, size in jobs:
         try:
             if size == "broker":
                 broker(directory)
+            elif size == "allocator":
+                verify_allocator(directory)
             else:
                 evidence = verify(directory, size)
                 if evidence and previous:

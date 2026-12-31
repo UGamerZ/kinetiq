@@ -10,7 +10,7 @@ verify_hashes() {
         shasum -a 256 -c "$1"
     fi
 }
-python3 scripts/verify-results.py --broker "$data/validated-broker"
+python3 scripts/verify-results.py --broker "$data/validated-broker" --allocator benchmarks/results/allocator
 verify_hashes "$data/validated-broker/sources.sha256"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

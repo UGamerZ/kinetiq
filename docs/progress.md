@@ -28,7 +28,8 @@
     "scripts/broker-workspace.blood.in",
     "examples",
     "docs/release-notes.md",
-    "docs/sustained.md"
+    "docs/sustained.md",
+    "docs/adr/0008-allocator-sensitivity.md"
   ],
   "review": [
     "Reproduced and fixed success after an elapsed shutdown deadline",
@@ -55,15 +56,16 @@
     "scripts/external.sh --git": "standalone Git dependency passed after declaring Clock and Scheduler in the Core and consumer manifests",
     "scripts/test.sh --release": "35/35 passed",
     "scripts/test.sh --model": "4 VM and 4 native passed including both expected counterexamples",
-    "scripts/check-recordings.sh": "Passed both broker snapshots, 75 live and 360 finite samples. Five intentionally inconsistent copies rejected."
+    "scripts/check-recordings.sh": "Verified 75 live runs, 360 finite samples, both broker snapshots and 80 allocator trials"
   },
   "measurements": {
     "live": "75 processes with 5 s warm-up and 20 s measurement. Ordinary Core/raw medians 77.7%, 97.4%, 84.7% for 64 B, 1 KiB, 16 KiB",
     "bursts": "360 serial samples under benchmarks/results/serial/bursts",
-    "audit": "scripts/check-recordings.sh"
+    "audit": "scripts/check-recordings.sh",
+    "allocator": "48 short and 32 long Linux trials on commit 86854ea. 16 KiB default Core/raw median 65.7% (2/8 pairs at least 70%). At 8 MiB trim threshold 74.0% (5/8), with higher p99."
   },
   "limitations": [
-    "Two 64 B pairs and one 16 KiB pair missed 70%. Compared with the previous candidate the 1 KiB and 16 KiB medians fell.",
+    "The 70% reference was missed in 2/5 pairs at 64 B, 1/5 at 16 KiB and 6/8 in a second default 16 KiB series. The 1 KiB and 16 KiB medians regressed against the previous build in the first series.",
     "shared-host measurement variability",
     "remote TLS and broker cluster not evaluated",
     "cooperative deadlines",

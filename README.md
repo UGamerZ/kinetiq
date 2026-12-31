@@ -61,7 +61,7 @@ The example fills a finite batch before draining. In a streaming application, fo
 
 ## Performance
 
-The [serial comparison](docs/sustained.md) measures complete deliveries through shutdown. On the test VM, ordinary Core reached 77.7%, 97.4% and 84.7% of raw channel median rates for 64 B, 1 KiB and 16 KiB respectively. Individual trials varied and the previous candidate was faster at the two larger sizes. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
+The [serial comparison](docs/sustained.md) measures complete deliveries through shutdown. On the test VM, ordinary Core reached 77.7%, 97.4% and 84.7% of raw channel median rates for 64 B, 1 KiB and 16 KiB respectively. A [second 16 KiB comparison](docs/adr/0008-allocator-sensitivity.md) with the same binary measured **65.7%** under the default allocator settings. Only two of those eight pairs reached 70%. The previous candidate was faster at the two larger sizes in the first comparison. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
 
 ## Development
 
