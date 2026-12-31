@@ -28,7 +28,7 @@ blood --frozen check
 
 ## Independent local consumer
 
-The public package lives at `pkg/core` under the name `kinetiq`. It includes pure contracts and the runtime. The Core manifest grants no host capabilities. The quickstart needs `.Scheduler` for PoolTasks and `.Stdio` for output. Omitting either failed with `[access] rejected service_wiring` on 0.0.28. The Core tests' additional capabilities apply only to tests.
+The public package lives at `pkg/core` under the name `kinetiq`. It includes pure contracts and the runtime. Core grants only `.Scheduler` for scoped tasks and `.Clock` for timestamp stamping. Grant both on the dependency and in the parent application's capability ceiling. The quickstart also needs `.Stdio` to print. Neither Core nor this consumer requires `.Net` or `.Fs`. Blood 0.0.28 allowed caller-supplied services with empty grants inside a workspace but refused that layout after Git fetch. Testing a fetched package caught this difference.
 
 Run `scripts/external.sh` to create a fresh workspace outside this repository, lock the dependency, check and build the public quickstart, and assert the output. To keep a runnable consumer, run the equivalent commands from the repository root.
 
@@ -43,8 +43,8 @@ cat > app/package.blood <<'MANIFEST'
 Package {
     name: "hello_events"
     entry: "hello_events.main"
-    caps: [.Stdio, .Scheduler]
-    deps: [Dep { name: "kinetiq", source: .Path { path: "../core" }, caps: [] }]
+    caps: [.Stdio, .Scheduler, .Clock]
+    deps: [Dep { name: "kinetiq", source: .Path { path: "../core" }, caps: [.Clock, .Scheduler] }]
 }
 MANIFEST
 blood pkg lock
@@ -61,4 +61,4 @@ Expect `orders.created: 2 deliveries completed`. A local `.Path` source requires
 
 With an existing local `v0.1.0` tag at HEAD, run `scripts/external.sh --tag` to verify the tag and resolved commit through the local Git transport. Neither mode creates a tag or commit.
 
-No remote release is assumed. Once the owner has published a verified `v0.1.0` tag, the intended command for a standalone application is `blood pkg add github:UGamerZ/kinetiq@v0.1.0 --path pkg/core`. That tag installation remains unverified until the release exists. Review the resolved commit and content hash in `package.lock` before accepting changes. Pin the compiler in the application's standalone `package.blood` or its enclosing `workspace.blood` with `blood toolchain use 0.0.28`.
+No remote release is assumed. Once the owner has published a verified `v0.1.0` tag, use a standalone manifest with the same grants as above and replace only the dependency source with `.Git { url: "https://github.com/UGamerZ/kinetiq.git", path: "pkg/core", tag: "v0.1.0" }`. That tag installation remains unverified until the release exists. Review the resolved commit and content hash in `package.lock` before accepting changes. Pin the compiler in the application's standalone `package.blood` or its enclosing `workspace.blood` with `blood toolchain use 0.0.28`.

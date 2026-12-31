@@ -1,0 +1,81 @@
+diff --git b/benchmarks/package.blood a/benchmarks/package.blood
+index fc6dddc..1911ac6 100644
+--- b/benchmarks/package.blood
++++ a/benchmarks/package.blood
+@@ -2,5 +2,5 @@ Package {
+     name: "benchmarks"
+     entry: "benchmarks.main"
+     caps: [.Clock, .Scheduler, .Stdio, .Env]
+-    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
++    deps: [Dep { name: "kinetiq", caps: [] }]
+ }
+diff --git b/examples/rabbitmq_demo/package.blood a/examples/rabbitmq_demo/package.blood
+index 2d8e598..2fd1303 100644
+--- b/examples/rabbitmq_demo/package.blood
++++ a/examples/rabbitmq_demo/package.blood
+@@ -1,10 +1,10 @@
+ Package {
+     name: "rabbitmq_demo"
+     entry: "rabbitmq_demo.main"
+-    caps: [.Clock, .Env, .Fs, .Net, .Random, .Stdio, .Scheduler]
++    caps: [.Clock, .Env, .Fs, .Net, .Random, .Stdio]
+     deps: [
+-        Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }
+-        Dep { name: "kinetiq_rabbitmq", caps: [.Clock, .Fs, .Net, .Random, .Scheduler] }
++        Dep { name: "kinetiq" }
++        Dep { name: "kinetiq_rabbitmq", caps: [.Clock, .Fs, .Net, .Random] }
+         Dep {
+             name: "amqp"
+             source: .Git { url: "https://github.com/infinitytmbots/amqp.blood", rev: "bc7b6aa00649a130ac9950269734cf713ec6d738" }
+diff --git b/pkg/core/package.blood a/pkg/core/package.blood
+index 1c8bbdb..b7eb9fd 100644
+--- b/pkg/core/package.blood
++++ a/pkg/core/package.blood
+@@ -1,5 +1,6 @@
+ Package {
+     name: "kinetiq"
+     version: "0.1.0"
+-    caps: [.Clock, .Scheduler]
++    caps: []
++    test_caps: [.Clock, .Scheduler]
+ }
+diff --git b/pkg/rabbitmq/package.blood a/pkg/rabbitmq/package.blood
+index 76adba1..7ddb03c 100644
+--- b/pkg/rabbitmq/package.blood
++++ a/pkg/rabbitmq/package.blood
+@@ -1,10 +1,10 @@
+ Package {
+     name: "kinetiq_rabbitmq"
+     version: "0.1.0"
+-    caps: [.Clock, .Fs, .Net, .Random, .Scheduler]
++    caps: [.Clock, .Fs, .Net, .Random]
+     test_caps: [.Env]
+     deps: [
+-        Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }
++        Dep { name: "kinetiq" }
+         Dep {
+             name: "amqp"
+             source: .Git { url: "https://github.com/infinitytmbots/amqp.blood", rev: "bc7b6aa00649a130ac9950269734cf713ec6d738" }
+diff --git b/scripts/build-previous.sh a/scripts/build-previous.sh
+index 29f4f86..4db915f 100755
+--- b/scripts/build-previous.sh
++++ a/scripts/build-previous.sh
+@@ -15,7 +15,6 @@ mkdir "$tmp/pkg"
+ cp -R pkg/core "$tmp/pkg/core"
+ cp -R sustained "$tmp/sustained"
+ cd "$tmp"
+-patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/prior-grants.patch"
+ patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/reviewed-core.patch"
+ metadata="$root/benchmarks/results/live/64/environment.json"
+ if [[ $version == original ]]; then
+diff --git b/sustained/package.blood a/sustained/package.blood
+index f635520..8221b36 100644
+--- b/sustained/package.blood
++++ a/sustained/package.blood
+@@ -2,5 +2,5 @@ Package {
+     name: "sustained"
+     entry: "sustained.main"
+     caps: [.Clock, .Scheduler, .Stdio, .Env]
+-    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
++    deps: [Dep { name: "kinetiq", caps: [] }]
+ }

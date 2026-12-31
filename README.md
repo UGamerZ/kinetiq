@@ -23,7 +23,7 @@ blood --frozen run order_pipeline.main
 * [Order pipeline](examples/order_pipeline/main.blood) runs two typed engines concurrently. The upstream workers publish invoices and join before invoice intake closes. Expect `4 orders, 4 invoices, 2500 cents`.
 * [RabbitMQ](examples/rabbitmq_demo/main.blood) runs via `scripts/broker.sh` on Linux with local Docker. This command starts and removes an isolated loopback broker, tests two processes and injects connection failures. No shared account is required.
 
-For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/external.sh --git` to verify a separate consumer locked to the local Git commit. The [copyable local dependency recipe](docs/packaging.md) uses a workspace member called `kinetiq` with `caps: []`. A public release tag is pending owner approval.
+For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/external.sh --git` to verify a separate consumer locked to the local Git commit. The [copyable local dependency recipe](docs/packaging.md) uses a workspace member called `kinetiq` with `caps: [.Clock, .Scheduler]`. A public release tag is pending owner approval.
 
 ## A first binding
 
@@ -71,6 +71,7 @@ scripts/test.sh
 scripts/external.sh
 scripts/bench.sh --smoke
 scripts/sustained.sh --smoke
+scripts/check-recordings.sh
 ```
 
 [Architecture](docs/architecture.md) · [API](docs/api.md) · [Semantics](docs/semantics.md) · [Transport contract](docs/transport-contract.md) · [Sustained measurements](docs/sustained.md) · [Burst benchmarks](docs/benchmarks.md) · [Memory stress](docs/stress.md) · [Platform matrix](docs/compatibility.md) · [Release notes](docs/release-notes.md) · [Contributing](CONTRIBUTING.md) · [MIT license proposal](LICENSE)

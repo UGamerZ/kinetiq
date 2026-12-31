@@ -1,0 +1,23 @@
+diff --git a/pkg/core/package.blood b/pkg/core/package.blood
+index 1c8bbdb..b7eb9fd 100644
+--- a/pkg/core/package.blood
++++ b/pkg/core/package.blood
+@@ -1,5 +1,6 @@
+ Package {
+     name: "kinetiq"
+     version: "0.1.0"
+-    caps: [.Clock, .Scheduler]
++    caps: []
++    test_caps: [.Clock, .Scheduler]
+ }
+diff --git a/sustained/package.blood b/sustained/package.blood
+index f635520..8221b36 100644
+--- a/sustained/package.blood
++++ b/sustained/package.blood
+@@ -2,5 +2,5 @@ Package {
+     name: "sustained"
+     entry: "sustained.main"
+     caps: [.Clock, .Scheduler, .Stdio, .Env]
+-    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
++    deps: [Dep { name: "kinetiq", caps: [] }]
+ }

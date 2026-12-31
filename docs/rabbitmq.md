@@ -16,7 +16,7 @@ The script stages an isolated workspace, fetches three locked packages and check
 
 Use [the workspace template](../scripts/broker-workspace.blood.in) and [the demo manifest](../examples/rabbitmq_demo/package.blood) as the tested local layout. Copy `pkg/core`, `pkg/rabbitmq` and `examples/rabbitmq_demo` into a new directory preserving their paths. Put the workspace template at `workspace.blood` in that directory and move the adapter's `package.lock` to its root. Run `blood pkg fetch`, `blood --frozen check`, then `blood --frozen build rabbitmq_demo.main --opt 2 -o ./demo`. The two process commands above use the same disposable broker. Set `KINETIQ_AMQP_URL` in each process to that broker's private loopback address. The demo defaults to `amqp://127.0.0.1:35691`; do not use a shared broker or live account.
 
-The adapter and client require Clock, Fs, Net and Random. Fs is required by the client's TLS dependency even with TLS disabled. Env and Stdio are granted separately to the application, and Env to live tests. The Core manifest is unchanged. No FFI grant is needed. The optional setup uses the client's source revision and hashes in [the broker lock](../pkg/rabbitmq/package.lock).
+The adapter and client require Clock, Fs, Net and Random. The adapter also passes Scheduler to Core. Fs is required by the client's TLS dependency even with TLS disabled. Env and Stdio are granted separately to the application, and Env to live tests. The Core manifest is unchanged. No FFI grant is needed. The optional setup uses the client's source revision and hashes in [the broker lock](../pkg/rabbitmq/package.lock).
 
 ## Delivery protocol
 

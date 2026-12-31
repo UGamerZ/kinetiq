@@ -43,19 +43,20 @@
     "scripts/check.sh": "zero lint findings, three local examples built and ran",
     "scripts/test.sh": "7 pure VM, 35 native, 3 x 24 integration, 7 spike tests and 4 expected compiler refusals passed",
     "BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --release --engine native --timeout 60": "35/35 passed",
-    "scripts/external.sh": "independent workspace consumer passed with Core caps empty",
+    "scripts/external.sh": "independent workspace consumer passed with Clock and Scheduler only for Core",
     "scripts/stress.sh": "3 x 1024 lifecycle cycles, 0 retained tracked allocations at exit in 3 heap profiles",
     "docs/stress.md": "3 x 9984 extended cycles, 479232 deliveries completed",
     "model/README.md": "4 VM and 4 native passed including both expected counterexamples",
     "scripts/bench.sh --smoke": "24 cases passed",
     "scripts/sustained.sh --smoke": "9 current cases passed, 15 with historical builds",
     "scripts/broker.sh": "8 native plus process checks, all 9 scenarios passed",
-    "scripts/broker.sh --bench": "5 x 100 sequential round trips in isolation, median 195.49/s"
+    "scripts/broker.sh --bench": "5 x 100 sequential round trips in isolation, median 195.49/s",
+    "scripts/external.sh --git": "standalone Git dependency passed after declaring Clock and Scheduler in the Core and consumer manifests"
   },
   "measurements": {
     "live": "75 processes with 5 s warm-up and 20 s measurement. Ordinary Core/raw medians 77.7%, 97.4%, 84.7% for 64 B, 1 KiB, 16 KiB",
     "bursts": "360 serial samples under benchmarks/results/serial/bursts",
-    "audit": "python3 scripts/verify-results.py --live benchmarks/results/serial/live --bursts benchmarks/results/serial/bursts --broker benchmarks/results/serial/rabbitmq"
+    "audit": "scripts/check-recordings.sh"
   },
   "limitations": [
     "Two 64 B pairs and one 16 KiB pair missed 70%. Compared with the previous candidate the 1 KiB and 16 KiB medians fell.",

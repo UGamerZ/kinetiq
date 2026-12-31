@@ -97,9 +97,14 @@ The host was a Linux x86-64 Xeon Platinum 8573C with five visible logical CPUs a
 Verify the recorded full comparison without repeating the experiment.
 
 ```sh
-python3 scripts/verify-results.py --live benchmarks/results/serial/live --bursts benchmarks/results/serial/bursts --broker benchmarks/results/serial/rabbitmq
-sha256sum -c benchmarks/results/serial/rabbitmq/sources.sha256
+scripts/check-recordings.sh
 ```
+
+### Source and binary identity
+
+The measured sources were committed in `70e4d1f`. Fetched-package checks then exposed missing Clock and Scheduler grants, corrected in `20d7f66`. No executable Blood implementation changed. The [recording check](../scripts/check-recordings.sh) restores the exact measured manifests and previous-build script in a temporary copy, then verifies all source fingerprints and the raw data. Fresh runs use the current manifests and are verified directly by the runner.
+
+Rebuilding in both trees on the same Linux toolchain and comparing with `cmp` produced identical executables. The two historical Core binaries also reproduced their recorded digests. The [comparison hashes](../benchmarks/results/serial/rebuild.sha256) identify these builds. The historical results predate the first commit, so their recorded commit fields remain null.
 
 ## Measurement contract
 

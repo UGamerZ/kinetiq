@@ -15,6 +15,7 @@ mkdir "$tmp/pkg"
 cp -R pkg/core "$tmp/pkg/core"
 cp -R sustained "$tmp/sustained"
 cd "$tmp"
+patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/prior-grants.patch"
 patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/reviewed-core.patch"
 metadata="$root/benchmarks/results/live/64/environment.json"
 if [[ $version == original ]]; then
