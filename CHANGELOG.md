@@ -20,6 +20,7 @@
 ### Acceptance checks
 
 - Compared 1,500 admission sequences with a reference FIFO model and added concurrent starts, stops, competing runners and nested publication under overload.
+- Published [fresh serial measurements](docs/acceptance-benchmarks.md) with the recorded revision and digests, including results below the optimization reference.
 - Added memory guards, focused fault injection, telemetry overflow tests and broker boundary cases including mixed confirms and partial routing.
 - Fixed cold installs of the admission model and verified Git dependency restore in a second empty cache.
 - Closed unmatched routes during shutdown and checked interruption of a scheduled retry from another task.

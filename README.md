@@ -25,6 +25,35 @@ blood --frozen run order_pipeline.main
 
 For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/external.sh --git` to verify a separate consumer locked to the local Git commit. The [copyable local dependency recipe](docs/packaging.md) uses a workspace member called `kinetiq` with `caps: [.Clock, .Scheduler]`. A public release tag is pending owner approval.
 
+## Install Core from Git
+
+From the root of this checkout, with Blood 0.0.28 on PATH, build a standalone application using the public revision that produced the [acceptance measurements](docs/acceptance-benchmarks.md). The application needs Stdio for its output. Core receives only Clock and Scheduler.
+
+```sh
+(
+  set -eu
+  app=$(mktemp -d)
+  cp examples/hello_events/main.blood "$app/"
+  cd "$app"
+  git init --quiet
+  cat > package.blood <<'MANIFEST'
+Package {
+    name: "hello_events"
+    entry: "hello_events.main"
+    toolchain: "0.0.28"
+    caps: [.Stdio, .Scheduler, .Clock]
+    deps: [Dep { name: "kinetiq", source: .Git { url: "https://github.com/UGamerZ/kinetiq.git", path: "pkg/core", rev: "1b1ed80e6277a82710f2c9edd17b48a3973729ab" }, caps: [.Clock, .Scheduler] }]
+}
+MANIFEST
+  blood pkg lock
+  blood --frozen check
+  blood --frozen build hello_events.main -o ./hello
+  ./hello
+)
+```
+
+Expect `orders.created: 2 deliveries completed`. Keep the generated lockfile. Run `scripts/external.sh --git --github` on a published commit to verify the URL, resolved revision, version, grants and repeat installation in a second empty cache. See [local installation](docs/packaging.md) for an offline workspace.
+
 ## A first binding
 
 This is the main flow from Hello events. `key`, `Order`, `bill` and `notify` belong to the application. Supply `std.tasks.PoolTasks` and a `kinetiq.Hooks` layer in the composition root. See the [full runnable example](examples/hello_events/main.blood) for effects and cleanup.
@@ -61,7 +90,7 @@ The example fills a finite batch before draining. In a streaming application, fo
 
 ## Performance
 
-The [serial comparison](docs/sustained.md) measures complete deliveries through shutdown. On the test VM, ordinary Core reached 77.7%, 97.4% and 84.7% of raw channel median rates for 64 B, 1 KiB and 16 KiB respectively. A [second 16 KiB comparison](docs/adr/0008-allocator-sensitivity.md) with the same binary measured **65.7%** under the default allocator settings. Only two of those eight pairs reached 70%. The previous candidate was faster at the two larger sizes in the first comparison. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
+The [acceptance run](docs/acceptance-benchmarks.md) compared complete deliveries with raw Channel using five 20-second trials per payload and implementation. Ordinary Core measured **82.1%, 102.0% and 99.3%** of the corresponding raw medians at 64 B, 1 KiB and 16 KiB. The 16 KiB median still trailed the earlier Core implementation by 24.6%. A [prior replication](docs/adr/0008-allocator-sensitivity.md) recorded 65.7% of raw at 16 KiB. These ratios vary with scheduling and heap behavior. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
 
 ## Development
 

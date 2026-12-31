@@ -5,7 +5,7 @@ export BLOOD_NO_VERDICT_CACHE=1
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 test_timeout=45
-workspace_count=63
+workspace_count=65
 suite() {
     # A successful subset must not pass if the compiler stopped discovering a package.
     local minimum=$1
@@ -53,7 +53,7 @@ esac
 suite 20 --engine vm --tag pure
 suite "$workspace_count" --engine native
 for width in 1 2 4; do
-    BLOOD_THREADS=$width suite 50 --engine native kinetiq_testing
+    BLOOD_THREADS=$width suite 52 --engine native kinetiq_testing
 done
 (
     cd spikes/language

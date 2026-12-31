@@ -10,6 +10,10 @@ verify_hashes() {
         shasum -a 256 -c "$1"
     fi
 }
+latest=benchmarks/results/acceptance
+verify_hashes "$latest/recordings.sha256"
+python3 scripts/verify-results.py --live "$latest/live" --bursts "$latest/bursts" --broker "$latest/rabbitmq"
+verify_hashes "$latest/rabbitmq/sources.sha256"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/pkg" "$tmp/examples"

@@ -11,6 +11,10 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 # Description, module, one unique replacement, one unique test name fragment.
 MUTATIONS = [
+    ("omit real retry waits", "execution", "let wait = backoff_ms(c.retry, attempt)",
+     "let wait = backoff_ms(c.retry, attempt) * 0", "nonzero backoff completes"),
+    ("lose handler duration", "execution", "handler_ns += elapsed",
+     "handler_ns += elapsed * 0", "handler duration includes both"),
     ("clamp at exactly half of an odd ceiling", "contracts", "delay > policy.max_ms / 2",
      "delay >= policy.max_ms / 2", "backoff distinguishes exact half"),
     ("use monotonic time as an epoch", "transport", "std.sys.Clock.wall().ns",

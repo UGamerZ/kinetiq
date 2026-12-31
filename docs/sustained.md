@@ -1,6 +1,8 @@
 # Sustained dispatch on live queues
 
-## Serial Linux results
+The [new acceptance series](acceptance-benchmarks.md) covers the revised shutdown behavior, both baseline builds and all three payload sizes. Its commit ID is `1b1ed80`. The following historical data document how the implementation and measurements evolved.
+
+## Earlier serial Linux results
 
 Each throughput cell is the median of five separate processes with 5 s warm-up and 20 s of measurement. Each worker completes its queue before the timer stops. The five modes run **one at a time** and rotate so each occupies every position once. We kept all 75 processes. No builds, stress tests, broker traffic or other project workloads overlapped the measured windows. This cloud VM shares its physical host with other users.
 

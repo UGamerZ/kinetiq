@@ -33,6 +33,10 @@ Each process warms up with 1,000 events, then measures one fixed burst. [ADR 000
 - `publisher_allocs` and `publisher_bytes` count allocations on the publishing thread during the offer loop. Other workers' allocations are outside this counter. User and system CPU milliseconds and peak RSS bytes cover the entire child process, including probes and warm-up. RSS includes runtime and measurement storage. Zero peak RSS means unavailable.
 - The summary uses medians per column, with minimum and maximum delivery rates. The raw CSV preserves every observation. One short cloud run is sensitive to scheduling and machine contention. A ratio exceeding 100% does not establish a speed advantage.
 
+## Acceptance run
+
+See [the current comparison](acceptance-benchmarks.md#finite-bursts) for all 12 profiles, the 360 samples at `1b1ed80` and their source identities. The earlier results below are preserved for comparison.
+
 ## Serial Linux x86-64 run
 
 [Environment](../benchmarks/results/serial/bursts/environment.json) · [360 independent processes](../benchmarks/results/serial/bursts/samples.csv) · [24 summaries](../benchmarks/results/serial/bursts/summary.csv)

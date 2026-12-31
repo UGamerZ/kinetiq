@@ -154,3 +154,61 @@ test "T07 T12 Noop reports each missing failure destination exactly once" {
         assert m.sink_errors == 2 && m.observer_errors == 0 && m.failed == 2
     }
 }
+
+// Real sleep spans multiple 10 ms cancellation checks, with a short last step.
+// Wait for two successful backoffs before completing the same logical event.
+test "T06 nonzero backoff completes with a capped second delay" {
+    provide { Recording, std.tasks.PoolTasks } {
+        let c = config("delayed")
+        c.retry.initial_ms = 23
+        c.retry.max_ms = 35
+        let e = kinetiq.open<u64>([c], kinetiq.Limits {})?
+        defer kinetiq.release(move e)
+        assert e.start() == .Started
+        assert e.try_publish(order(7)).status == .Accepted
+        assert e.stop()
+        let last = std.sync.Atomic.new<u64>(0)
+        let r = kinetiq.serve(e) { msg, id, attempt =>
+            let start = std.perf.now_ns()
+            let prior = last.load(.Acquire)
+            if msg.event_id != "order-7" || msg.payload != 7 || id != "delayed" ||
+                (attempt == 2 && start - prior < 23000000) ||
+                (attempt == 3 && start - prior < 35000000) {
+                return kinetiq.Outcome.Permanent("early retry or wrong delivery")
+            }
+            last.store(start, .Release)
+            if attempt == 3 { kinetiq.Outcome.Success }
+            else { kinetiq.Outcome.Retryable("temporary") }
+        }
+        check_terminal(r)
+        assert r.completed == 1 && r.attempts == 3 && r.retries == 2 && r.elapsed_ms >= 58
+        assert Tape.read().failures.is_empty()
+    }
+}
+
+test "T12 handler duration includes both attempts without charging an idle subscription" {
+    provide { Recording, std.tasks.PoolTasks } {
+        let e = kinetiq.open<u64>([config("active"), config("idle")], kinetiq.Limits {})?
+        defer kinetiq.release(move e)
+        assert e.start() == .Started
+        assert e.try_publish_to("active", order(1)).status == .Accepted
+        assert e.stop()
+        let waiting = std.sync.WaitFlag.new()
+        defer std.sync.WaitFlag.close(move waiting)
+        let measured = std.sync.Atomic.new<u64>(0)
+        let before = std.perf.now_ns()
+        let r = kinetiq.serve(e) { _msg, _id, n =>
+            let start = std.perf.now_ns()
+            let _ = waiting.wait_timeout(2000000)
+            let _ = measured.fetch_add(std.perf.now_ns() - start, .Relaxed)
+            if n == 1 { kinetiq.Outcome.Retryable("one more") } else { kinetiq.Outcome.Success }
+        }
+        let elapsed = std.perf.now_ns() - before
+        check_terminal(r)
+        assert r.attempts == 2 && r.completed == 1
+        let active = e.metrics("active") ?? kinetiq.Counters {}
+        assert measured.load(.Acquire) > 0
+        assert active.handler_ns >= measured.load(.Acquire) && active.handler_ns <= elapsed
+        assert (e.metrics("idle") ?? kinetiq.Counters {}).handler_ns == 0
+    }
+}
