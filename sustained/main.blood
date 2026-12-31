@@ -1,0 +1,220 @@
+namespace sustained
+
+@derive(Copy)
+priv struct Config { reuse: bool, size: u64, warmup_ns: u64, duration_ns: u64 }
+priv struct Item { body: Vec<u8>, seq: u64, before: u64, measured: bool }
+priv struct Sink { next: std.sync.Atomic<u64>, latency: Histogram }
+priv struct Counts {
+    started: u64
+    warm: u64
+    warm_full: u64
+    accepted: u64
+    full: u64
+    allocations: u64
+    allocated_bytes: u64
+    blocked: u64
+    pauses: u64
+    pause_ns: u64
+    longest_streak: u64
+}
+
+// One consumer. Strict ordinal checks catch duplicate, lost and reordered items.
+priv fn handle(c: Config, sink: Sink, event: kinetiq.Envelope<Item>) {
+    let x = event.payload
+    assert sink.next.load(.Relaxed) == x.seq
+    assert x.body.len() == c.size && x.body[0] == (x.seq % 256).to_u8() && x.body[c.size - 1] == 42
+    if x.measured { record(sink.latency, std.perf.now_ns() - x.before) }
+    sink.next.store(x.seq + 1, .Release)
+}
+
+priv fn pause(full: u64) -> u64 needs { std.tasks.Tasks } {
+    if full % 16 != 0 { return 0 }
+    let before = std.perf.now_ns()
+    assert (try std.tasks.sleep(std.time.nanos(1000))).is_ok()
+    std.perf.now_ns() - before
+}
+
+// Once a logical offer starts, finish it with the same ID even across Full.
+priv fn raw_offer(q: std.sync.Channel<kinetiq.Envelope<Item>>, event: kinetiq.Envelope<Item>) -> (u64, u64) needs { std.tasks.Tasks } {
+    let pending = event.clone()
+    let full: u64 = 0
+    let paused: u64 = 0
+    loop {
+        let result = q.try_send(move pending)
+        match move result {
+            .Ok(_) => { return (full, paused) }
+            .Err(.Full { item }) => { pending = move item }
+            .Err(.Closed { .. }) => { assert false; return (full, paused) }
+        }
+        full += 1
+        paused += pause(full)
+    }
+}
+
+priv fn core_offer(e: kinetiq.Engine<Item>, event: kinetiq.Envelope<Item>, reuse: bool,
+    mut targets: Vec<kinetiq.Target>) -> (u64, u64) needs { std.tasks.Tasks, kinetiq.Hooks } {
+    let full: u64 = 0
+    let paused: u64 = 0
+    loop {
+        let (status, target) = if reuse {
+            let admission = e.try_publish_into(event, mut targets)
+            assert targets.len() == 1 && targets[0].id == "single"
+            (admission, targets[0].status)
+        } else {
+            let r = e.try_publish(event)
+            assert r.targets.len() == 1 && r.targets[0].id == "single"
+            (r.status, r.targets[0].status)
+        }
+        if status == .Accepted {
+            assert target == .Accepted
+            return (full, paused)
+        }
+        assert status == .Rejected && target == .Full
+        full += 1
+        paused += pause(full)
+    }
+}
+
+priv fn produce(c: Config, enqueue: Histogram,
+    send: (kinetiq.Envelope<Item>, mut Vec<kinetiq.Target>) -> (u64, u64) from { send },
+    drained: u64 -> bool from { drained }) -> Counts needs { std.sys.Clock, std.tasks.Tasks } {
+    let event = kinetiq.Envelope {
+        event_id: "", key: kinetiq.EventKey { name: "test.sustained", version: 1 },
+        timestamp_ms: std.sys.Clock.wall().ns.to_u64() / 1000000,
+        payload: Item { body: Vec.filled<u8>(c.size, 42), seq: 0, before: 0, measured: false }
+    }
+    let warm: u64 = 0
+    let warm_full: u64 = 0
+    let full: u64 = 0
+    let blocked: u64 = 0
+    let pauses: u64 = 0
+    let pause_ns: u64 = 0
+    let longest_streak: u64 = 0
+    let targets = Vec.new<kinetiq.Target>()
+    let seq: u64 = 0
+    let start: u64 = 0
+    let allocs: u64 = 0
+    let bytes: u64 = 0
+    for phase in 0..2 {
+        let duration = if phase == 0 { c.warmup_ns } else { c.duration_ns }
+        event.payload.measured = phase == 1
+        allocs = std.perf.heap_allocs()
+        bytes = std.perf.heap_bytes()
+        start = std.perf.now_ns()
+        loop {
+            event.event_id = "$seq"
+            event.payload.body[0] = (seq % 256).to_u8()
+            event.payload.seq = seq
+            event.payload.before = std.perf.now_ns()
+            let (refusals, paused) = send(event, mut targets)
+            let now = std.perf.now_ns()
+            if refusals != 0 {
+                full += refusals
+                blocked += 1
+                pauses += refusals / 16
+                pause_ns += paused
+                longest_streak = std.num.max(longest_streak, refusals)
+            }
+            if phase == 1 { record(enqueue, now - event.payload.before) }
+            seq += 1
+            if now - start >= duration { break }
+        }
+        if phase == 0 {
+            warm = seq
+            warm_full = full
+            full = 0
+            blocked = 0
+            pauses = 0
+            pause_ns = 0
+            longest_streak = 0
+            while !drained(seq) { let _ = pause(16) }
+        }
+    }
+    Counts {
+        started: start, warm, warm_full, accepted: seq - warm, full,
+        blocked, pauses, pause_ns, longest_streak,
+        allocations: std.perf.heap_allocs() - allocs,
+        allocated_bytes: std.perf.heap_bytes() - bytes
+    }
+}
+
+priv fn raw(c: Config, sink: Sink, enqueue: Histogram) -> Counts needs { std.tasks.Tasks, std.sys.Clock } {
+    let q = std.sync.Channel.new<kinetiq.Envelope<Item>>(64)
+    defer std.sync.Channel.release(move q)
+    scope {
+        let task = fork {
+            loop {
+                let item = try q.recv()
+                let .Ok(event) = move item else { break }
+                handle(c, sink, event)
+            }
+        }
+        let result = produce(c, enqueue, { event, mut _targets => raw_offer(q, event) }, { n => sink.next.load(.Acquire) == n })
+        std.sync.Channel.close(q)
+        std.tasks.Task.join_ok(move task)
+        assert q.len() == 0
+        result
+    }
+}
+
+priv fn core(c: Config, sink: Sink, enqueue: Histogram) -> Counts
+    needs { std.tasks.Tasks, std.sys.Clock, kinetiq.Hooks } fails { kinetiq.ConfigError } {
+    let sub = kinetiq.Subscription {
+        id: "single", key: kinetiq.EventKey { name: "test.sustained", version: 1 },
+        capacity: 64, concurrency: 1
+    }
+    let e = kinetiq.open<Item>([sub], kinetiq.Limits { pending: 65 })?
+    defer kinetiq.release(move e)
+    assert e.start() == .Started
+    scope {
+        let task = fork {
+            kinetiq.serve(e) { event, id, attempt =>
+                assert id == "single" && attempt == 1
+                handle(c, sink, event)
+                kinetiq.Outcome.Success
+            }
+        }
+        let result = produce(c, enqueue, { event, mut targets => core_offer(e, event, c.reuse, mut targets) }, { n => e.report().completed == n })
+        assert e.stop()
+        let report = std.tasks.Task.join_ok(move task)
+        assert report.phase == .Stopped && report.accepted == result.warm + result.accepted
+        assert report.completed == report.accepted && report.attempts == report.completed
+        assert report.rejected == result.full + result.warm_full
+        assert report.cancelled == 0 && report.not_drained == 0 && report.failed == 0
+        assert report.retries == 0 && report.sink_errors == 0 && report.observer_errors == 0
+        result
+    }
+}
+
+priv fn positive(s: str) -> u64 {
+    let value = std.num.parse_u64(s) ?? 0
+    assert value > 0
+    value
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, kinetiq.ConfigError } {
+    provide { std.tasks.PoolTasks, kinetiq.Noop } {
+        let args = std.os.args()
+        assert args.len() == 4 && (args[0] == "raw" || args[0] == "core" || args[0] == "reuse")
+        let c = Config {
+            reuse: args[0] == "reuse", size: positive(args[1]),
+            warmup_ns: positive(args[2]) * 1000000,
+            duration_ns: positive(args[3]) * 1000000
+        }
+        assert c.size == 64 || c.size == 1024 || c.size == 16384
+        let sink = Sink { next: std.sync.Atomic.new<u64>(0), latency: histogram() }
+        let enqueue = histogram()
+        let r = if args[0] == "raw" { raw(c, sink, enqueue) } else { core(c, sink, enqueue)? }
+        let elapsed = std.perf.now_ns() - r.started
+        let n = sink.next.load(.Acquire) - r.warm
+        assert elapsed >= c.duration_ns && n == r.accepted
+        let admission = stats(enqueue, n)
+        let latency = stats(sink.latency, n)
+        let rss = std.perf.peak_rss_bytes() ?? 0
+        let clock_start = std.perf.now_ns()
+        let last = clock_start
+        for _ in 0..10000 { last = std.perf.now_ns() }
+        let clock_ns = (last - clock_start) / 10000
+        std.sys.Stdio.write_out("$elapsed,${r.warm},${r.warm_full},${r.accepted},$n,${r.full},$admission,$latency,${r.allocations},${r.allocated_bytes},$rss,${std.tasks.Tasks.width()},${r.blocked},${r.pauses},${r.pause_ns},${r.longest_streak},$clock_ns\n")?
+    }
+}

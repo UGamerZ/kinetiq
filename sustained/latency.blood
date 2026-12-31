@@ -1,0 +1,44 @@
+namespace sustained
+
+// Exact integer nanoseconds below 512, then 256 equal bins per power of two.
+// The reported upper bound is at most 1/256 above the sampled duration.
+priv struct Histogram { bins: Vec<std.sync.Atomic<u64>> }
+
+priv fn histogram() -> Histogram {
+    let bins = Vec.with_capacity<std.sync.Atomic<u64>>(57 * 256)
+    for _ in 0..(57 * 256) { bins.push(std.sync.Atomic.new<u64>(0)) }
+    Histogram { bins }
+}
+
+priv fn bucket(ns: u64) -> u64 {
+    if ns < 512 { return ns }
+    let shift = 55 - ns.leading_zeros()
+    (ns >> shift) + shift * 256
+}
+
+priv fn upper(i: u64) -> u64 {
+    if i < 512 { return i }
+    let shift = i / 256 - 1
+    ((i - shift * 256) << shift) | ((1u64 << shift) - 1)
+}
+
+priv fn record(h: Histogram, ns: u64) {
+    let _ = h.bins[bucket(ns)].fetch_add(1, .Relaxed)
+}
+
+priv fn percentile(h: Histogram, n: u64, per_mille: u64) -> u64 {
+    let rank = (n * per_mille + 999) / 1000
+    let total: u64 = 0
+    let bound: u64 = 0
+    for i in 0..h.bins.len() {
+        let count = h.bins[i].load(.Relaxed)
+        if total < rank && total + count >= rank { bound = upper(i) }
+        total += count
+    }
+    assert total == n && n > 0
+    bound
+}
+
+priv fn stats(h: Histogram, n: u64) -> str {
+    "${percentile(h, n, 500)},${percentile(h, n, 950)},${percentile(h, n, 990)},${percentile(h, n, 999)}"
+}

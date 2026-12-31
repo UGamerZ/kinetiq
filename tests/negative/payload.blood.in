@@ -1,0 +1,8 @@
+namespace negative
+
+pub struct Order { cents: u64 }
+pub struct Ping { host: str }
+
+pub fn invalid(app: kinetiq.Engine<Order>, ping: kinetiq.Envelope<Ping>) needs { kinetiq.Hooks } {
+    let _ = app.try_publish(ping)
+}

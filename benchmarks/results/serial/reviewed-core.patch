@@ -1,0 +1,365 @@
+--- a/pkg/core/execution.blood
++++ b/pkg/core/execution.blood
+@@ -1,14 +1,16 @@
+ namespace kinetiq
+ 
+ pub fn Engine.expired<T>(e: Engine<T>) -> bool {
++    if !e.closed.is_set() { return std.tasks.scope_cancelled() }
+     let since = e.stop_time.load(.Acquire)
+-    std.tasks.scope_cancelled() || (since != std.u64.MAX &&
+-        std.perf.now_ns() - since >= e.limits.shutdown_ms * 1000000)
++    std.tasks.scope_cancelled() ||
++        std.perf.now_ns() - since >= e.limits.shutdown_ms * 1000000
+ }
+ 
+ priv fn finish(mut s: Progress, i: u64, stage: Stage, lost: bool, elapsed: u64) {
+     s.settled += 1
+     s.metrics[i].handler_ns += elapsed
++    s.metrics[i].in_flight -= 1
+     if stage == .Succeeded { s.metrics[i].completed += 1 }
+     if stage == .Failed { s.metrics[i].failed += 1 }
+     if stage == .Cancelled { s.metrics[i].cancelled += 1 }
+@@ -22,23 +24,24 @@
+     let attempt: u64 = 0
+     let lost = false
+     let duration: u64 = 0
+-    let _ = e.takes[i].fetch_add(1, .Release)
+-    while !e.expired() {
+-        notify(e, i, .Started, event.event_id, attempt + 1)
+-        // A synchronous Started hook can itself stop the engine. Count only
+-        // actual invocations, without ever rolling the attempt counter back.
+-        if e.expired() { break }
++    let ready = !e.expired()
++    e.progress.with { mut p =>
++        p.metrics[i].in_flight += 1
++        if ready { p.metrics[i].attempts += 1 }
++    }
++    while ready {
+         attempt += 1
+-        let _ = e.starts[i].fetch_add(1, .Release)
++        if attempt > 1 { e.progress.with { mut p => p.metrics[i].attempts += 1 } }
++        notify(e, i, .Started, event.event_id, attempt)
+         let before = std.perf.now_ns()
+-        let (outcome, elapsed) = if c.timeout_ms == 0 {
+-            let result = handler(event, c.id, attempt)
+-            (move result, std.perf.now_ns() - before)
++        let outcome = if c.timeout_ms == 0 {
++            handler(event, c.id, attempt)
+         } else {
+             scope {
+-                timed(std.tasks.scope_token(), before, c.timeout_ms, event, c.id, attempt, handler)
++                timed(std.tasks.scope_token(), c.timeout_ms, event, c.id, attempt, handler)
+             }
+         }
++        let elapsed = std.perf.now_ns() - before
+         duration += elapsed
+         if e.expired() || (c.timeout_ms > 0 && elapsed >= c.timeout_ms * 1000000) { break }
+         if outcome is .Success { stage = .Succeeded; break }
+@@ -52,7 +55,7 @@
+                 if (try std.tasks.sleep(std.time.millis(step.to_i64()))).is_err() { break }
+                 wait -= step
+             }
+-            if wait > 0 { break }
++            if wait > 0 || e.expired() { break }
+             continue
+         }
+         let reason = match outcome {
+@@ -73,11 +76,6 @@
+ priv fn worker<T: std.Portable + std.Shareable>(e: Engine<T>, i: u64,
+     handler: (Envelope<T>, str, u64) -> Outcome from {}) needs { std.tasks.Tasks, Hooks } {
+     loop {
+-        // Buffered receives can still succeed after parent cancellation.
+-        if std.tasks.scope_cancelled() {
+-            let _ = e.stop()
+-            break
+-        }
+         let item = try e.queues[i].recv()
+         let .Ok(event) = move item else {
+             if std.tasks.scope_cancelled() { let _ = e.stop() }
+@@ -104,8 +102,6 @@
+                 let elapsed = std.perf.now_ns() - start
+                 let limit = e.limits.shutdown_ms * 1000000
+                 if elapsed >= limit || !done.wait_cancel(.Some(limit - elapsed)) { token.cancel() }
+-            } else {
+-                let _ = e.stop()
+             }
+         }
+         let jobs = Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
+@@ -125,7 +121,6 @@
+     for i in 0..e.configs.len() {
+         loop {
+             let .Ok(event) = e.queues[i].try_recv() else { break }
+-            let _ = e.takes[i].fetch_add(1, .Release)
+             notify(e, i, .Cancelled, event.event_id, 0)
+             e.progress.with { mut s =>
+                 s.settled += 1
+@@ -143,20 +138,18 @@
+ 
+ // A scoped alarm borrows only the token and flag. The handler stays on its
+ // original worker, so a timed-out callback cannot outlive its delivery.
+-priv fn timed<T: std.Portable + std.Shareable>(token: std.tasks.CancelToken, before: u64, ms: u64, event: Envelope<T>, id: str, attempt: u64,
+-    handler: (Envelope<T>, str, u64) -> Outcome from {}) -> (Outcome, u64) from {} needs { std.tasks.Tasks } {
++priv fn timed<T: std.Portable + std.Shareable>(token: std.tasks.CancelToken, ms: u64, event: Envelope<T>, id: str, attempt: u64,
++    handler: (Envelope<T>, str, u64) -> Outcome from {}) -> Outcome from {} needs { std.tasks.Tasks } {
+     let done = std.sync.WaitFlag.new()
+     defer std.sync.WaitFlag.close(move done)
+     let limit = ms * 1000000
+     scope {
+         let alarm = fork {
+-            let elapsed = std.perf.now_ns() - before
+-            if elapsed >= limit || !done.wait_cancel(.Some(limit - elapsed)) { token.cancel() }
++            if !done.wait_cancel(.Some(limit)) { token.cancel() }
+         }
+         let result = handler(event, id, attempt)
+-        let elapsed = std.perf.now_ns() - before
+         done.notify_all()
+         std.tasks.Task.join_ok(move alarm)
+-        (move result, elapsed)
++        result
+     }
+ }
+--- a/pkg/core/local.blood
++++ b/pkg/core/local.blood
+@@ -32,8 +32,6 @@
+     priv closed: std.sync.WaitFlag
+     priv stop_time: std.sync.Atomic<u64>
+     priv queues: Vec<std.sync.Channel<Envelope<T>>>
+-    priv takes: Vec<std.sync.Atomic<u64>>
+-    priv starts: Vec<std.sync.Atomic<u64>>
+     priv progress: std.sync.Mutex<Progress>
+     priv state: std.sync.Mutex<State>
+ }
+@@ -74,18 +72,12 @@
+ pub fn open<T: std.Portable>(configs: Vec<Subscription>, limits: Limits) -> Engine<T> fails { ConfigError } {
+     let _ = validate(configs, limits)?
+     let queues = Vec.new<std.sync.Channel<Envelope<T>>>()
+-    let takes = Vec.with_capacity<std.sync.Atomic<u64>>(configs.len())
+-    let starts = Vec.with_capacity<std.sync.Atomic<u64>>(configs.len())
+-    for c in configs {
+-        queues.push(std.sync.Channel.new<Envelope<T>>(c.capacity))
+-        takes.push(std.sync.Atomic.new<u64>(0))
+-        starts.push(std.sync.Atomic.new<u64>(0))
+-    }
++    for c in configs { queues.push(std.sync.Channel.new<Envelope<T>>(c.capacity)) }
+     let state = std.sync.Mutex.new(State { offers: Vec.filled(configs.len(), Offers {}) })
+     let progress = std.sync.Mutex.new(Progress { metrics: Vec.filled(configs.len(), Counters {}) })
+     Engine {
+-        configs: configs.clone(), closed: std.sync.WaitFlag.new(), stop_time: std.sync.Atomic.new<u64>(std.u64.MAX),
+-        queues, takes, starts, limits, state, progress
++        configs: configs.clone(), closed: std.sync.WaitFlag.new(), stop_time: std.sync.Atomic.new<u64>(0),
++        queues, limits, state, progress
+     }
+ }
+ 
+@@ -99,38 +91,28 @@
+     }
+ }
+ 
+-// State and progress are held. No new sends or settlements are possible.
+-// A worker can still take one delivery and start one attempt. Read taken
+-// around attempts so the counts describe a single instant. Changes are
+-// bounded by the worker count, since nobody can finish while we sample.
+-priv fn snapshot(a: Offers, c: Counters, takes: std.sync.Atomic<u64>, starts: std.sync.Atomic<u64>) -> Counters {
+-    let count = takes.load(.Acquire)
+-    loop {
+-        let attempts = starts.load(.Acquire)
+-        let current = takes.load(.Acquire)
+-        if current == count {
+-            let terminal = c.completed + c.cancelled + c.failed
+-            return Counters {
+-                attempts, queued: a.accepted - count, in_flight: count - terminal,
+-                accepted: a.accepted, rejected: a.rejected, ..c.clone()
+-            }
+-        }
+-        count = current
+-    }
+-}
+-
++priv fn taken(c: Counters) -> u64 {
++    c.completed + c.cancelled + c.failed + c.in_flight
++}
++
++priv fn snapshot(a: Offers, c: Counters) -> Counters {
++    Counters { accepted: a.accepted, rejected: a.rejected, queued: a.accepted - taken(c), ..c.clone() }
++}
++
++// Always acquire admission before progress. Both counters come from the
++// same instant, including a send whose consumer picked it up immediately.
+ pub fn Engine.metrics<T>(e: Engine<T>, id: str) -> Option<Counters> {
+     for i in 0..e.configs.len() {
+         if e.configs[i].id == id {
+             return .Some(e.state.with { mut s =>
+-                e.progress.with { mut p => snapshot(s.offers[i], p.metrics[i], e.takes[i], e.starts[i]) }
++                e.progress.with { mut p => snapshot(s.offers[i], p.metrics[i]) }
+             })
+         }
+     }
+     .None
+ }
+ 
+-priv fn summarize(s: State, p: Progress, starts: Vec<std.sync.Atomic<u64>>) -> ShutdownReport {
++priv fn summarize(s: State, p: Progress) -> ShutdownReport {
+     let r = ShutdownReport {
+         phase: s.phase, accepted: s.accepted, not_drained: s.accepted - p.settled,
+         rejected: s.unknown, observer_errors: s.unknown_observer_errors
+@@ -141,16 +123,16 @@
+         r.cancelled += c.cancelled
+         r.failed += c.failed
+         r.retries += c.retries
++        r.attempts += c.attempts
+         r.sink_errors += c.sink_errors
+         r.observer_errors += c.observer_errors
+     }
+-    for i in 0..starts.len() { r.attempts += starts[i].load(.Acquire) }
+     if s.phase == .Stopped { r.elapsed_ms = (s.finished_ns - s.stopping_ns) / 1000000 }
+     r
+ }
+ 
+ pub fn Engine.report<T>(e: Engine<T>) -> ShutdownReport {
+-    e.state.with { mut s => e.progress.with { mut p => summarize(s, p, e.starts) } }
++    e.state.with { mut s => e.progress.with { mut p => summarize(s, p) } }
+ }
+ 
+ priv fn notify<T>(e: Engine<T>, i: u64, stage: Stage, event_id: str, attempt: u64) needs { Hooks } {
+@@ -162,17 +144,13 @@
+ 
+ // Both watermarks are monotone lower bounds. Refresh only on exhaustion,
+ // before returning Full. A stale value can never authorize extra work.
+-priv fn available<T>(mut s: State, e: Engine<T>, i: u64) -> bool {
+-    let budget = e.limits.pending
+-    let capacity = e.configs[i].capacity
+-    if s.accepted - s.known_settled >= budget {
+-        s.known_settled = e.progress.with { mut p => p.settled }
+-        if s.accepted - s.known_settled >= budget { return false }
+-    }
+-    if s.offers[i].accepted - s.offers[i].known_taken >= capacity {
+-        s.offers[i].known_taken = e.takes[i].load(.Acquire)
+-    }
+-    s.offers[i].accepted - s.offers[i].known_taken < capacity
++priv fn available(mut s: State, progress: std.sync.Mutex<Progress>, i: u64, budget: u64, capacity: u64) -> bool {
++    let a = s.offers[i]
++    if s.accepted - s.known_settled < budget && a.accepted - a.known_taken < capacity { return true }
++    let (settled, count) = progress.with { mut p => (p.settled, taken(p.metrics[i])) }
++    s.known_settled = settled
++    s.offers[i].known_taken = count
++    s.accepted - settled < budget && a.accepted - count < capacity
+ }
+ 
+ priv fn admit<T: std.Portable + std.Clone>(mut s: State, e: Engine<T>, event: Envelope<T>, i: u64) -> Status {
+@@ -180,7 +158,7 @@
+         s.offers[i].rejected += 1
+         return .Closed
+     }
+-    if !available(mut s, e, i) {
++    if !available(mut s, e.progress, i, e.limits.pending, e.configs[i].capacity) {
+         s.offers[i].rejected += 1
+         return .Full
+     }
+@@ -195,8 +173,8 @@
+     .Accepted
+ }
+ 
+-priv fn offer<T: std.Portable + std.Clone>(e: Engine<T>, event: Envelope<T>, only: Option<str>,
+-    mut targets: Vec<Target>) -> Admission needs { Hooks } {
++priv fn offer<T: std.Portable + std.Clone>(e: Engine<T>, event: Envelope<T>, only: Option<str>) -> Receipt needs { Hooks } {
++    let targets = Vec.with_capacity<Target>(if only.is_some() { 1 } else { std.num.min(e.configs.len(), 4) })
+     let accepted: u64 = 0
+     for i in 0..e.configs.len() {
+         let c = e.configs[i]
+@@ -220,27 +198,16 @@
+         }
+         targets.push(Target { id: (only ?? "").clone(), status: .NoRoute })
+     }
+-    if accepted == 0 { .Rejected } else if accepted == targets.len() { .Accepted } else { .Partial }
++    let status = if accepted == 0 { Admission.Rejected } else if accepted == targets.len() { Admission.Accepted } else { Admission.Partial }
++    Receipt { status, targets }
+ }
+ 
+ pub fn Engine.try_publish<T: std.Portable + std.Clone>(e: Engine<T>, event: Envelope<T>) -> Receipt needs { Hooks } {
+-    let targets = Vec.with_capacity<Target>(std.num.min(e.configs.len(), 4))
+-    let status = offer(e, event, .None, mut targets)
+-    Receipt { status, targets }
+-}
+-
+-/// Reuse caller-owned storage across offers. Each call replaces all previous
+-/// entries. Read the admission and every target before reusing this buffer.
+-pub fn Engine.try_publish_into<T: std.Portable + std.Clone>(e: Engine<T>, event: Envelope<T>,
+-    mut targets: Vec<Target>) -> Admission needs { Hooks } {
+-    targets.clear()
+-    offer(e, event, .None, mut targets)
++    offer(e, event, .None)
+ }
+ 
+ pub fn Engine.try_publish_to<T: std.Portable + std.Clone>(e: Engine<T>, id: str, event: Envelope<T>) -> Receipt needs { Hooks } {
+-    let targets = Vec.with_capacity<Target>(1)
+-    let status = offer(e, event, .Some(id.clone()), mut targets)
+-    Receipt { status, targets }
++    offer(e, event, .Some(id.clone()))
+ }
+ 
+ pub fn Engine.stop<T: std.Portable>(e: Engine<T>) -> bool {
+@@ -249,8 +216,8 @@
+             s.phase = .Draining
+             s.stopping_ns = std.perf.now_ns()
+             e.stop_time.store(s.stopping_ns, .Release)
++            for queue in e.queues { std.sync.Channel.close(queue) }
+             e.closed.notify_all()
+-            for queue in e.queues { std.sync.Channel.close(queue) }
+             true
+         }
+     }
+--- a/pkg/core/topology.blood
++++ /dev/null
+@@ -1,27 +0,0 @@
+-namespace kinetiq
+-
+-@derive(Copy, Eq, Show)
+-pub enum TopologyError { Empty, DuplicateId, AmbiguousSchema }
+-
+-/// Pass one group per typed engine at the composition root. A versioned
+-/// event key belongs to one family but may feed several subscribers there.
+-/// Each engine still validates its own configuration and limits on open.
+-pub fn validate_topology(groups: Vec<Vec<Subscription>>) fails { TopologyError } {
+-    if groups.is_empty() { fail .Empty }
+-    for i in 0..groups.len() {
+-        let group = groups[i]
+-        if group.is_empty() { fail .Empty }
+-        for j in 0..group.len() {
+-            let sub = group[j]
+-            for k in 0..j {
+-                if group[k].id == sub.id { fail .DuplicateId }
+-            }
+-            for prior in 0..i {
+-                for other in groups[prior] {
+-                    if other.id == sub.id { fail .DuplicateId }
+-                    if other.key == sub.key { fail .AmbiguousSchema }
+-                }
+-            }
+-        }
+-    }
+-}
+--- a/sustained/main.blood
++++ b/sustained/main.blood
+@@ -56,11 +56,8 @@
+     let full: u64 = 0
+     let paused: u64 = 0
+     loop {
+-        let (status, target) = if reuse {
+-            let admission = e.try_publish_into(event, mut targets)
+-            assert targets.len() == 1 && targets[0].id == "single"
+-            (admission, targets[0].status)
+-        } else {
++        assert !reuse
++        let (status, target) = {
+             let r = e.try_publish(event)
+             assert r.targets.len() == 1 && r.targets[0].id == "single"
+             (r.status, r.targets[0].status)
+@@ -195,7 +192,7 @@
+ pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, kinetiq.ConfigError } {
+     provide { std.tasks.PoolTasks, kinetiq.Noop } {
+         let args = std.os.args()
+-        assert args.len() == 4 && (args[0] == "raw" || args[0] == "core" || args[0] == "reuse")
++        assert args.len() == 4 && (args[0] == "raw" || args[0] == "core")
+         let c = Config {
+             reuse: args[0] == "reuse", size: positive(args[1]),
+             warmup_ns: positive(args[2]) * 1000000,

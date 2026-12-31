@@ -1,0 +1,285 @@
+/// Each test needs a fresh, disposable loopback broker. No in-memory fallback.
+namespace kinetiq_rabbitmq
+
+priv fn connect() -> amqp.Connection needs { amqp.Io, std.sys.Env } fails { amqp.Error } {
+    let .Some(url) = std.sys.Env.var("KINETIQ_AMQP_URL") else { fail .Config("run scripts/broker.sh") }
+    let config = amqp.Config.from_url(url)?
+    if config.host != "127.0.0.1" || config.tls { fail .Config("expected temporary local broker") }
+    amqp.Connection.connect_with(config)?
+}
+
+priv fn subscription(name: str) -> Subscription {
+    Subscription {
+        route: Route { key: kinetiq.EventKey { name: "tests.$name", version: 1 }, window: 8 },
+        id: name.clone(), retry: kinetiq.RetryPolicy { initial_ms: 1, max_ms: 3 },
+    }
+}
+
+priv fn sample(s: Subscription, id: u64) -> kinetiq.Envelope<u64> {
+    kinetiq.Envelope {
+        event_id: "event-$id", key: s.route.key.clone(), timestamp_ms: 1234,
+        correlation_id: .Some("trace"), causation_id: .Some("cause"), payload: id,
+    }
+}
+
+test "two routes, two competing consumers, bounded prefetch and confirm windows" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let a = conn.create_channel()?
+        defer a.close()
+        let b = conn.create_channel()?
+        defer b.close()
+        let first = subscription("fanout")
+        first.concurrency = 2
+        let second = first.clone()
+        second.id = "archive"
+        assert (try declare_all(a, [first.clone(), first.clone()])) is .Err(.Config(_))
+        declare_all(a, [first.clone(), second.clone()])?
+        let left = first.subscribe(a)?
+        let right = first.subscribe(b)?
+        let events: Vec<kinetiq.Envelope<u64>> = []
+        for batch in 0..4 {
+            events.clear()
+            for i in 0..8 { events.push(sample(first, batch * 8 + i)) }
+            let results = publish_window(conn, first.route, events)?
+            assert results.len() == 8
+            for status in results { assert status == .Confirmed }
+        }
+        events.push(sample(first, 9))
+        assert (try publish_window(conn, first.route, events)) is .Err(.Argument(_))
+        let seen = Set.new<u64>()
+        for i in 0..16 {
+            let .Some(l) = left.next_timeout(2000)? else { fail amqp.Error.Protocol("left consumer starved") }
+            let .Some(r) = right.next_timeout(2000)? else { fail amqp.Error.Protocol("right consumer starved") }
+            if i == 0 {
+                assert left.next_timeout(100)? == .None && right.next_timeout(100)? == .None
+                assert a.queue_declare_passive(first.queue())?.message_count == 30
+                assert a.queue_declare_passive(second.queue())?.message_count == 32
+            }
+            let one = checked<u64>(first.route, l)?
+            let two = checked<u64>(first.route, r)?
+            assert one.payload < 32 && seen.insert(one.payload)
+            assert two.payload < 32 && seen.insert(two.payload)
+            assert one.event_id == "event-${one.payload}" && two.event_id == "event-${two.payload}"
+            assert one.correlation_id == .Some("trace") && one.causation_id == .Some("cause")
+            a.ack(l)?
+            b.ack(r)?
+        }
+        assert b.queue_declare_passive(first.queue())?.message_count == 0
+        assert seen.len() == 32
+        assert a.queue_declare_passive(second.queue())?.message_count == 32
+        let archived = Set.new<u64>()
+        for _ in 0..32 {
+            let res = consume_one<u64>(conn, second, 2000, 1) { e, id, attempt =>
+                if id == "archive" && attempt == 1 && e.event_id == "event-${e.payload}" &&
+                    seen.contains(e.payload) && archived.insert(e.payload) { .Success } else { .Cancelled }
+            }?
+            assert res is .Some(receipt) && receipt.disposition == .Acked
+        }
+        assert archived.len() == 32 && a.queue_declare_passive(second.queue())?.message_count == 0
+    }
+}
+
+test "mandatory return and broker nack override confirmation" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let s = subscription("refusal")
+        let e = sample(s, 1)
+        assert capabilities() == kinetiq.Capabilities { volatile: false, confirms: true, manual_ack: true }
+        assert (try publish_configured(.None, s.route, e)) is .Err(.Unavailable)
+        let returns = publish_window(conn, s.route, [e.clone(), e.clone()])?
+        assert returns.len() == 2 && returns[0] == .Unroutable && returns[1] == .Unroutable
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let args = amqp.Table.new().with("x-max-length", 1i32).with("x-overflow", "reject-publish")
+        ch.queue_declare(s.queue(), amqp.QueueDeclareOptions { arguments: args })?
+        ch.queue_bind(s.queue(), s.route.exchange(), s.route.key.name)?
+        assert publish(conn, s.route, e)? == .Confirmed
+        assert publish(conn, s.route, e)? == .Rejected
+    }
+}
+
+test "bounded retries, permanent rejection and exhausted delivery enter dead queue" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("retry")
+        s.declare(ch)?
+        for i in 1..4 {
+            assert publish(conn, s.route, sample(s, i))? == .Confirmed
+            let result = consume_one<u64>(conn, s, 2000, 1) { event, id, attempt =>
+                if event.event_id != "event-$i" || id != "retry" { return .Cancelled }
+                if i == 1 && attempt == 3 { return .Success }
+                if i == 2 { .Permanent("invalid") } else { .Retryable("busy") }
+            }?
+            let .Some(r) = result else { fail amqp.Error.Protocol("no delivery") }
+            if i == 1 { assert r.attempts == 3 && r.disposition == .Acked }
+            if i == 2 { assert r.attempts == 1 && r.disposition == .Nacked("invalid") }
+            if i == 3 { assert r.attempts == 3 && r.disposition == .Nacked("busy") }
+        }
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+        assert ch.queue_declare_passive(s.dead_queue())?.message_count == 2
+    }
+}
+
+test "reject malformed, oversized, wrong schema and bad metadata without calling handler" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_confirm_channel()?
+        defer ch.close()
+        let s = subscription("decode")
+        s.route.max_bytes = 256
+        s.declare(ch)?
+        let good = encode(s.route, sample(s, 4))?
+        let large = Vec.filled<u8>(257, 97).to_str()?
+        let wrong = good.replace("tests.decode", "tests.unknown")
+        let unknown = good.replace("\"wire_version\":1", "\"wire_version\":2")
+        let extra = good.replace("\"wire_version\"", "\"extra\":1,\"wire_version\"")
+        assert (try decode<u64>(s.route, extra)) is .Err(.Json)
+        assert (try decode<u64>(s.route, unknown)) is .Err(.Schema)
+        let calls: u64 = 0
+        let schema = good.replace("\"schema_version\":1", "\"schema_version\":2")
+        let props = amqp.Properties {
+            delivery_mode: .Some(.Persistent), content_type: .Some("application/json"), message_id: .Some("event-4"),
+        }
+        let cases: Vec<(str, Invalid)> = [
+            ("{", .Json), (large, .Size), (wrong, .Schema), (unknown, .Schema),
+            (extra, .Json), (schema, .Schema), (good, .Metadata),
+        ]
+        for (body, expected) in cases {
+            if expected == .Metadata { props.message_id = .Some("another-id") }
+            let _ = ch.publish(s.route.exchange(), s.route.key.name, body, props)?
+            ch.wait_for_confirms()?
+            let result = consume_one<u64>(conn, s, 2000, 1) { _, _, _ =>
+                calls += 1
+                .Success
+            }?
+            assert result is .Some(r) && r.attempts == 0 && r.disposition == .Invalid(expected)
+        }
+        assert calls == 0
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+        assert ch.queue_declare_passive(s.dead_queue())?.message_count == cases.len().to_u32()
+    }
+}
+
+test "cancelling an unacked pull causes redelivery on a fresh channel" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("cancel")
+        s.declare(ch)?
+        assert publish(conn, s.route, sample(s, 3))? == .Confirmed
+        let cancelled = consume_one<u64>(conn, s, 2000, 1) { _, _, _ => .Cancelled }?
+        assert cancelled is .Some(r) && r.disposition == .Cancelled
+        let resumed = consume_one<u64>(conn, s, 2000, 2) { e, _, _ => if e.payload == 3 { .Success } else { .Cancelled } }?
+        let .Some(r) = resumed else { fail amqp.Error.Protocol("missing redelivery") }
+        assert r.generation == 2 && r.redelivered && r.disposition == .Acked
+        assert (try decision(r, 3)) is .Err(.StaleGeneration)
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+    }
+}
+
+test "one-shot pulls do not return untouched messages after ACK or NACK" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("oneshot")
+        // This larger credit is for long-lived consumers only.
+        s.prefetch = 8
+        s.declare(ch)?
+        let batch: Vec<kinetiq.Envelope<u64>> = []
+        for i in 0..8 { batch.push(sample(s, i)) }
+        let results = publish_window(conn, s.route, batch)?
+        assert results.len() == 8
+        for status in results { assert status == .Confirmed }
+        for i in 0..8 {
+            let result = consume_one<u64>(conn, s, 2000, 1) { event, _, attempt =>
+                if attempt != 1 || event.payload != i { return .Cancelled }
+                if i == 0 { .Permanent("reject first") } else { .Success }
+            }?
+            let .Some(r) = result else { fail amqp.Error.Protocol("missing one-shot delivery") }
+            assert !r.redelivered
+            if i == 0 { assert r.disposition == .Nacked("reject first") }
+            else { assert r.disposition == .Acked }
+            let state = ch.queue_declare_passive(s.queue())?
+            assert state.message_count == (7 - i).to_u32() && state.consumer_count == 0
+        }
+        assert ch.queue_declare_passive(s.dead_queue())?.message_count == 1
+        let empty = consume_one<u64>(conn, s, 10, 1) { _, _, _ => .Cancelled }?
+        assert empty.is_none()
+        assert ch.queue_declare_passive(s.queue())?.consumer_count == 0
+    }
+}
+
+test "reconnect budget counts all attempts and stops at a settlement barrier" {
+    let timeout = amqp.Error.Timeout { doing: "connecting" }
+    let state = PullState {}
+    let delays: Vec<u64> = []
+    for attempt in 1..7 {
+        match (try reconnect_delay(state, attempt, timeout)) {
+            .Ok(ms) => delays.push(ms),
+            .Err(error) => { assert error == timeout && attempt == 6 },
+        }
+    }
+    assert delays == [100, 200, 400, 800, 1600]
+    assert (try reconnect_delay(state, 1, .Auth("credentials"))) is .Err(.Auth(_))
+    provide { std.sys.Host, tls.Disabled } {
+        let invalid = amqp.Config { timeout_ms: 0 }
+        assert (try receive<u64>(invalid, subscription("limits"), 10) { _, _, _ => .Success }) is .Err(.Config(_))
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("barrier")
+        s.declare(ch)?
+        for i in 0..2 {
+            assert publish(conn, s.route, sample(s, i))? == .Confirmed
+            let progress = PullState { recovering: true }
+            let receipt = pull<u64>(conn, s, 2000, 1, mut progress) { _, _, _ =>
+                if i == 0 { .Success } else { .Permanent("reject") }
+            }?
+            assert receipt.is_some()
+            assert (try reconnect_delay(progress, 1, timeout)) is .Err(error) && error == timeout
+        }
+    }
+}
+
+test "a failed settlement may only replay the original delivery" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("replay")
+        s.declare(ch)?
+        let interrupted = amqp.Error.Timeout { doing: "settling" }
+        let calls: u64 = 0
+        // Another consumer got the original. Even a redelivery with the same
+        // event ID can be a different body and must be left alone.
+        let other = sample(s, 9)
+        other.payload = 10
+        assert publish(conn, s.route, other)? == .Confirmed
+        let _ = consume_one<u64>(conn, s, 2000, 1) { _, _, _ => .Cancelled }?
+        let original = encode(s.route, sample(s, 9))?
+        let state = PullState { recovering: true, replay: .Some((std.bytes.of_str(original), interrupted.clone())) }
+        let result = try pull<u64>(conn, s, 2000, 2, mut state) { _, _, _ =>
+            calls += 1
+            .Success
+        }
+        assert result is .Err(error) && error == interrupted
+        assert !state.retryable && calls == 0
+        let found = consume_one<u64>(conn, s, 2000, 1) { event, _, _ =>
+            if event.payload == 10 { .Success } else { .Cancelled }
+        }?
+        assert found is .Some(r) && r.redelivered && r.disposition == .Acked
+    }
+}

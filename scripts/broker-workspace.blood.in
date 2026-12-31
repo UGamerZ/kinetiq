@@ -1,0 +1,7 @@
+Workspace {
+    members: ["pkg/core", "pkg/rabbitmq", "examples/rabbitmq_demo"]
+    toolchain: "0.0.28"
+    grants: [
+        Grant { source: .Blood, via: ["amqp", "tls.io"], caps: [.Fs, .Net] }
+    ]
+}

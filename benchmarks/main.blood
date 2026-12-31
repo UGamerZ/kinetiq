@@ -1,0 +1,65 @@
+namespace benchmarks
+
+priv fn clocks() -> u64 {
+    let start = std.perf.now_ns()
+    for _ in 0..10000 { let _ = std.perf.now_ns().black_box() }
+    (std.perf.now_ns() - start) / 10000
+}
+
+// Force the same deep byte copy used by each route. No queue or handler.
+@inline(never)
+priv fn copy_one(data: Vec<u8>, n: u64) -> u8 {
+    let copy = data.clone()
+    copy[n.black_box() % data.len()].black_box()
+}
+
+priv fn copy_ns(size: u64) -> u64 {
+    let data = Vec.filled<u8>(size, 42)
+    let allocs = std.perf.heap_allocs()
+    let start = std.perf.now_ns()
+    for n in 0..10000 { assert copy_one(data, n) == 42 }
+    let elapsed = std.perf.now_ns() - start
+    assert std.perf.heap_allocs() - allocs >= 10000
+    elapsed / 10000
+}
+
+priv fn parse(arg: str) -> u64 {
+    let value = std.num.parse_u64(arg) ?? 0
+    assert value > 0
+    value
+}
+
+priv fn run(c: Config) -> str needs { std.tasks.Tasks, std.sys.Clock, kinetiq.Hooks } fails { kinetiq.ConfigError } {
+    let obs = observations(c)
+    let start = std.perf.now_ns()
+    let rec = if c.raw { raw(c, obs) } else { local(c, obs)? }
+    let elapsed = std.perf.now_ns() - start
+    report(c, obs, move rec, elapsed)
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, kinetiq.ConfigError } {
+    provide { std.tasks.PoolTasks, kinetiq.Noop } {
+        let args = std.os.args()
+        assert args.len() == 7
+        assert args[0] == "raw" || args[0] == "core"
+        assert args[6] == "normal" || args[6] == "saturation"
+        let c = Config {
+            bytes: parse(args[1]),
+            count: parse(args[2]),
+            workers: parse(args[3]),
+            routes: parse(args[4]),
+            retry_pct: if args[5] == "0" { 0 } else { parse(args[5]) },
+            saturation: args[6] == "saturation",
+            raw: args[0] == "raw"
+        }
+        assert c.routes <= 4 && c.workers <= 8 && c.bytes <= 16384
+        assert c.count <= 65536 && c.count % 100 == 0 && c.retry_pct <= 100
+        assert !c.saturation || c.retry_pct == 0
+        let clock = clocks()
+        let copy = copy_ns(c.bytes)
+        let _ = run(Config { count: 1000, ..c })?
+        let record = run(c)?
+        let rss = std.perf.peak_rss_bytes() ?? 0
+        std.sys.Stdio.write_out("$record,$clock,$copy,${std.tasks.Tasks.width()},$rss\n")?
+    }
+}

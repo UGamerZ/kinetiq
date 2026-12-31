@@ -1,0 +1,196 @@
+namespace kinetiq_rabbitmq
+
+@derive(Eq, Show)
+pub enum Disposition { Acked, Nacked(str), Invalid(Invalid), Cancelled }
+
+/// A delivery tag belongs to this generation only and cannot be used for settlement.
+@derive(Show)
+pub struct Receipt {
+    pub disposition: Disposition,
+    pub generation: u64,
+    pub delivery_tag: u64,
+    pub redelivered: bool,
+    pub attempts: u64,
+}
+
+priv fn checked<T: std.Json>(route: Route, delivery: amqp.Delivery) -> kinetiq.Envelope<T> fails { Invalid } {
+    let e = decode<T>(route, delivery.body)?
+    if delivery.delivery_tag == 0 || delivery.consumer_tag.is_empty() ||
+        delivery.exchange != route.exchange() || delivery.routing_key != route.key.name ||
+        delivery.properties.message_id != .Some(e.event_id.clone()) ||
+        delivery.properties.delivery_mode != .Some(.Persistent) ||
+        delivery.properties.content_type != .Some("application/json") {
+        fail .Metadata
+    }
+    e
+}
+
+@inline
+priv fn dispatch<T: std.Json>(
+    s: Subscription, delivery: amqp.Delivery, generation: u64,
+    handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+) -> Receipt needs { std.sys.Clock } {
+    let r = Receipt {
+        disposition: .Cancelled, generation, delivery_tag: delivery.delivery_tag,
+        redelivered: delivery.redelivered, attempts: 0,
+    }
+    let event = checked<T>(s.route, delivery) catch {
+        err => {
+            r.disposition = .Invalid(err)
+            return r
+        }
+    }
+    let logical = kinetiq.Delivery {
+        envelope: move event, subscription_id: s.id.clone(), attempt: 0,
+        evidence: .Some(kinetiq.Evidence { generation, tag: delivery.delivery_tag, redelivered: delivery.redelivered }),
+    }
+    loop {
+        r.attempts += 1
+        logical.attempt = r.attempts
+        let .Ok(result) = move (try kinetiq.dispatch(logical, s.route.key, handler)) else {
+            r.disposition = .Invalid(.Metadata)
+            return r
+        }
+        match result {
+            .Success => { r.disposition = .Acked },
+            .Cancelled => {},
+            .Permanent(reason) => { r.disposition = .Nacked(reason.clone()) },
+            .Retryable(reason) => {
+                if r.attempts < s.retry.max_attempts {
+                    let ms = kinetiq.backoff_ms(s.retry, r.attempts)
+                    if ms > 0 { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
+                    continue
+                }
+                r.disposition = .Nacked(reason.clone())
+            },
+        }
+        return r
+    }
+}
+
+priv fn decision(r: Receipt, generation: u64) -> kinetiq.Settlement fails { kinetiq.TransportError } {
+    let proof = kinetiq.Evidence { generation: r.generation, tag: r.delivery_tag, redelivered: r.redelivered }
+    let result = match r.disposition {
+        .Acked => kinetiq.Outcome.Success,
+        .Invalid(_) | .Nacked(_) => kinetiq.Outcome.Permanent("rejected"),
+        .Cancelled => kinetiq.Outcome.Cancelled,
+    }
+    kinetiq.settlement(proof, generation, result)?
+}
+
+/// Scoped channel per pull. Closing returns any unacknowledged deliveries to the broker.
+@inline
+pub fn consume_one<T: std.Json>(
+    conn: amqp.Connection, s: Subscription, wait_ms: u64, generation: u64,
+    handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+) -> Option<Receipt> needs { amqp.Io } fails { amqp.Error } {
+    let state = PullState {}
+    pull<T>(conn, s, wait_ms, generation, mut state, handler)?
+}
+
+// Retain at most one size-checked body, and only on a failed settlement.
+// A redelivery may go to another process. Never substitute a different event.
+priv struct PullState {
+    recovering: bool = false,
+    retryable: bool = true,
+    replay: Option<(Vec<u8>, amqp.Error)> = .None,
+}
+
+priv fn remember(mut state: PullState, r: Receipt, delivery: amqp.Delivery, error: amqp.Error) {
+    if !state.recovering || r.disposition is .Invalid(_) { state.retryable = false }
+    else { state.replay = .Some((delivery.body.clone(), error.clone())) }
+}
+
+@inline
+priv fn pull<T: std.Json>(
+    conn: amqp.Connection, s: Subscription, wait_ms: u64, generation: u64, mut state: PullState,
+    handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+) -> Option<Receipt> needs { amqp.Io } fails { amqp.Error } {
+    let ch = conn.create_channel()?
+    defer ch.close()
+    s.declare(ch)?
+    // One credit per pull. Cancel before ACK or NACK replenishes that credit.
+    // Basic.CancelOk is a barrier. The outstanding delivery remains settleable.
+    ch.qos(1)?
+    let consumer = ch.consume(s.queue())?
+    let first = consumer.next_timeout(wait_ms)?
+    ch.cancel(consumer.tag())?
+    // A delivery may have arrived between timeout and CancelOk. After CancelOk,
+    // next() can only drain that one buffered delivery or report end of stream.
+    let buffered = match move first {
+        .Some(item) => Option.Some(move item),
+        .None => consumer.next()?,
+    }
+    if state.replay is .Some((body, error)) {
+        if !(buffered is .Some(next) && next.redelivered && next.body == body) {
+            state.retryable = false
+            fail error.clone()
+        }
+    }
+    let .Some(delivery) = move buffered else { return .None }
+    let r = dispatch<T>(s, delivery, generation, handler)
+    let action = decision(r, generation) catch { _ => fail .Argument("stale channel") }
+    // ACK is one-way. During a long handler the broker may have already
+    // disconnected without the client having read the close frame. Probe
+    // before settlement so a known-unsent ACK can still recover safely.
+    if state.recovering && !(action is .LeaveUnacked) {
+        let _ = ch.queue_declare_passive(s.queue()) catch {
+            error => {
+                remember(mut state, r, delivery, error)
+                fail error.clone()
+            }
+        }
+    }
+    let sent = match action {
+        .Ack => try ch.ack(delivery),
+        .Reject => try ch.nack(delivery, amqp.NackOptions { requeue: false }),
+        .LeaveUnacked => return .Some(move r),
+    }
+    if sent is .Err(error) {
+        remember(mut state, r, delivery, error)
+        fail error.clone()
+    }
+    // ACK/NACK may already have taken effect. Do not restart the pull if
+    // the following synchronization fails. Report that failure directly.
+    state.retryable = false
+    let _ = ch.queue_declare_passive(s.queue())?
+    .Some(move r)
+}
+
+priv fn reconnect_delay(state: PullState, attempt: u64, error: amqp.Error) -> u64 fails { amqp.Error } {
+    if !state.retryable || attempt >= 6 || !error.is_recoverable() { fail error.clone() }
+    kinetiq.backoff_ms(kinetiq.RetryPolicy { max_attempts: 6, initial_ms: 100, max_ms: 2000 }, attempt)
+}
+
+/// Recreate the connection, topology and consumer on every retry. Never reuse a tag.
+@inline
+pub fn receive<T: std.Json>(
+    config: amqp.Config, s: Subscription, wait_ms: u64,
+    handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+) -> Option<Receipt> needs { amqp.Io } fails { amqp.Error } {
+    if config.timeout_ms == 0 || config.connection_timeout_ms == 0 { fail .Config("finite broker timeouts required") }
+    let state = PullState { recovering: true }
+    let generation: u64 = 0
+    let attempt: u64 = 0
+    loop {
+        attempt += 1
+        let result: Result<Option<Receipt>, amqp.Error> = match move (try amqp.Connection.connect_with(config)) {
+            .Ok(conn) => {
+                defer conn.close()
+                generation += 1
+                try pull<T>(conn, s, wait_ms, generation, mut state, handler)
+            },
+            .Err(error) => .Err(error),
+        }
+        match move result {
+            .Ok(receipt) => return move receipt,
+            .Err(error) => {
+                let delay_ms = reconnect_delay(state, attempt, error)?
+                let wait = std.sync.WaitFlag.new()
+                let _ = wait.wait_cancel(.Some(delay_ms * 1_000_000))
+                wait.close()
+                if std.tasks.scope_cancelled() { fail .Cancelled }
+            },
+        }
+    }
+}

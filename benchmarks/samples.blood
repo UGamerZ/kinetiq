@@ -1,0 +1,109 @@
+namespace benchmarks
+
+@derive(Copy)
+priv struct Config {
+    bytes: u64, count: u64, workers: u64, routes: u64, retry_pct: u64,
+    saturation: bool, raw: bool
+}
+
+priv fn capacity(c: Config) -> u64 {
+    if c.saturation { 64 } else { c.count }
+}
+
+priv struct Sample {
+    bytes: Vec<u8>,
+    seq: u64,
+    started: u64
+}
+
+priv struct Record {
+    enqueue_ns: Vec<u64>,
+    rejected: u64,
+    publish_allocs: u64,
+    publish_bytes: u64
+}
+
+priv struct Observations {
+    elapsed: Vec<std.sync.Atomic<u64>>,
+    retries: std.sync.Atomic<u64>
+}
+
+priv fn observations(c: Config) -> Observations {
+    let elapsed = Vec.with_capacity<std.sync.Atomic<u64>>(c.routes * capacity(c))
+    for _ in 0..(c.routes * capacity(c)) { elapsed.push(std.sync.Atomic.new<u64>(0)) }
+    Observations { elapsed, retries: std.sync.Atomic.new<u64>(0) }
+}
+
+priv fn publish(c: Config, send: kinetiq.Envelope<Sample> -> u64 from { send }) -> Record needs { std.sys.Clock } {
+    let enqueue_ns = Vec.with_capacity<u64>(capacity(c))
+    let e = kinetiq.Envelope {
+        event_id: "",
+        key: kinetiq.EventKey { name: "bench.input", version: 1 },
+        timestamp_ms: std.sys.Clock.wall().ns.to_u64() / 1000000,
+        payload: Sample { bytes: Vec.filled<u8>(c.bytes, 42), seq: 0, started: 0 }
+    }
+    let rejected: u64 = 0
+    let allocs = std.perf.heap_allocs()
+    let bytes = std.perf.heap_bytes()
+    for i in 0..c.count {
+        e.event_id = "$i"
+        e.payload.seq = i
+        let before = std.perf.now_ns()
+        e.payload.started = before
+        let accepted = send(e)
+        let after = std.perf.now_ns()
+        if accepted == c.routes {
+            enqueue_ns.push(after - before)
+        } else {
+            assert c.saturation && accepted == 0
+            rejected += c.routes
+        }
+    }
+    Record {
+        enqueue_ns, rejected,
+        publish_allocs: std.perf.heap_allocs() - allocs,
+        publish_bytes: std.perf.heap_bytes() - bytes
+    }
+}
+
+priv fn handle(c: Config, obs: Observations, event: kinetiq.Envelope<Sample>, route: u64, attempt: u64) -> bool {
+    let payload = event.payload
+    if c.retry_pct > 0 && attempt == 1 && payload.seq % 100 < c.retry_pct {
+        let _ = obs.retries.fetch_add(1, .Relaxed)
+        return false
+    }
+    assert payload.bytes.len() == c.bytes && payload.bytes[c.bytes - 1] == 42
+    let elapsed = std.perf.now_ns() - payload.started
+    assert payload.seq < capacity(c)
+    let index = capacity(c) * route + payload.seq
+    let (_, first) = obs.elapsed[index].compare_exchange(0, elapsed, .Relaxed, .Relaxed)
+    assert first
+    true
+}
+
+priv fn quantiles(mut ns: Vec<u64>) -> str {
+    ns.sort()
+    let n = ns.len()
+    "${ns[(n * 50 - 1) / 100]},${ns[(n * 95 - 1) / 100]},${ns[(n * 99 - 1) / 100]}"
+}
+
+priv fn report(c: Config, obs: Observations, move rec: Record, elapsed: u64) -> str {
+    let count = capacity(c)
+    assert rec.enqueue_ns.len() == count
+    assert rec.rejected == (c.count - count) * c.routes
+    let completed = count * c.routes
+    let latencies = Vec.with_capacity<u64>(completed)
+    for route in 0..c.routes {
+        for i in 0..count {
+            let ns = obs.elapsed[count * route + i].load(.Relaxed)
+            assert ns > 0
+            latencies.push(ns)
+        }
+    }
+    assert latencies.len() == completed
+    let retries = obs.retries.load(.Relaxed)
+    assert retries == (count / 100) * c.retry_pct * c.routes
+    let enqueue = quantiles(mut rec.enqueue_ns)
+    let latency = quantiles(mut latencies)
+    "$elapsed,$count,$completed,${rec.rejected},$retries,$enqueue,$latency,${rec.publish_allocs},${rec.publish_bytes}"
+}

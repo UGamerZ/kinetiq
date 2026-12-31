@@ -1,0 +1,6 @@
+Package {
+    name: "hello_events"
+    entry: "hello_events.main"
+    caps: [.Stdio, .Scheduler]
+    deps: [Dep { name: "kinetiq", caps: [] }]
+}

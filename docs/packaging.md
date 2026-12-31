@@ -1,0 +1,64 @@
+# Install and import Kinetiq
+
+## Development tools
+
+Use Linux x86-64 (Haswell or AMD Zen or newer, glibc 2.27+, Clang 16+) or macOS 15+ on Apple silicon with Xcode Command Line Tools. The installer also recognizes Linux arm64 on supported CPUs. Use a POSIX shell, Bash, Git, curl, tar, sha256sum or shasum, and Python 3.10+ for the measurement scripts. The installer pins the [Blood 0.0.28 release](https://github.com/anomalyco/blood/releases/tag/v0.0.28). It checks the SHA-256 digest before extracting a new compiler alongside its standard library. It reuses an existing matching version in the destination and refuses to overwrite an incompatible install. Set `BLOOD_HOME` to a private unused absolute path to override the default `$HOME/.local/kinetiq-blood`.
+
+From the repository root, with Clang already available, run the following.
+
+```sh
+scripts/install-blood.sh
+. scripts/activate.sh
+blood --version
+clang --version
+blood --frozen check
+blood --frozen run hello_events.main
+scripts/external.sh
+```
+
+In new shells, source `scripts/activate.sh` again using the same `BLOOD_HOME`. The cloud Debian 13 x86-64 image includes libLLVM19 and development headers but lacks Clang on PATH. For that image use the sequence below. The Clang helper extracts digest-pinned Debian packages locally without root privileges. Blood requires a writable cache outside the checkout.
+
+```sh
+export BLOOD_HOME=/workspace/.blood XDG_CACHE_HOME=/tmp/kinetiq-cache
+scripts/install-blood.sh
+scripts/cloud-clang.sh
+. scripts/activate.sh
+blood --frozen check
+```
+
+## Independent local consumer
+
+The public package lives at `pkg/core` under the name `kinetiq`. It includes pure contracts and the runtime. The Core manifest grants no host capabilities. The quickstart needs `.Scheduler` for PoolTasks and `.Stdio` for output. Omitting either failed with `[access] rejected service_wiring` on 0.0.28. The Core tests' additional capabilities apply only to tests.
+
+Run `scripts/external.sh` to create a fresh workspace outside this repository, lock the dependency, check and build the public quickstart, and assert the output. To keep a runnable consumer, run the equivalent commands from the repository root.
+
+```sh
+consumer=$(mktemp -d)
+cp -R pkg/core "$consumer/core"
+mkdir "$consumer/app"
+cp examples/hello_events/main.blood "$consumer/app/"
+cd "$consumer"
+echo 'Workspace { members: ["core", "app"], toolchain: "0.0.28" }' > workspace.blood
+cat > app/package.blood <<'MANIFEST'
+Package {
+    name: "hello_events"
+    entry: "hello_events.main"
+    caps: [.Stdio, .Scheduler]
+    deps: [Dep { name: "kinetiq", source: .Path { path: "../core" }, caps: [] }]
+}
+MANIFEST
+blood pkg lock
+blood --frozen check
+blood --frozen build hello_events.main -o ./hello
+./hello
+```
+
+Expect `orders.created: 2 deliveries completed`. A local `.Path` source requires both packages in one workspace. The root lockfile contains no fetched dependencies. The optional [admission model](../model/README.md) and RabbitMQ experiments have separate dependency graphs.
+
+## Git distribution
+
+`scripts/external.sh --git` tests a standalone consumer against the current local HEAD through a `.Git` dependency and verifies the resolved commit in the generated lock. CI runs this on each selected revision. An uncommitted change is visible only to the local workspace mode.
+
+With an existing local `v0.1.0` tag at HEAD, run `scripts/external.sh --tag` to verify the tag and resolved commit through the local Git transport. Neither mode creates a tag or commit.
+
+No remote release is assumed. Once the owner has published a verified `v0.1.0` tag, the intended command for a standalone application is `blood pkg add github:UGamerZ/kinetiq@v0.1.0 --path pkg/core`. That tag installation remains unverified until the release exists. Review the resolved commit and content hash in `package.lock` before accepting changes. Pin the compiler in the application's standalone `package.blood` or its enclosing `workspace.blood` with `blood toolchain use 0.0.28`.

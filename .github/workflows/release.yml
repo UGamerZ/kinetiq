@@ -1,0 +1,30 @@
+name: Release checks
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    uses: ./.github/workflows/ci.yml
+
+  broker:
+    uses: ./.github/workflows/broker.yml
+
+  review:
+    needs: [core, broker]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check local release materials
+        run: |
+          for file in README.md LICENSE SECURITY.md CONTRIBUTING.md CHANGELOG.md docs/benchmarks.md docs/sustained.md docs/compatibility.md docs/adr/0004-rabbitmq-gate.md; do
+            test -s "$file"
+          done
+          python3 scripts/verify-results.py --live benchmarks/results/serial/live --bursts benchmarks/results/serial/bursts --broker benchmarks/results/serial/rabbitmq
+          sha256sum -c benchmarks/results/serial/rabbitmq/sources.sha256
+          git rev-parse HEAD
+          echo "Owner review remains necessary for the license, benchmark evidence, broker gate and limitations." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,6 @@
+Package {
+    name: "kinetiq_diagnostics"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "kinetiq", caps: [] }]
+}

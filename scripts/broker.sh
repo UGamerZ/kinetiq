@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Keep the network dependency, grants and lock out of the Core workspace.
+set -euo pipefail
+export BLOOD_NO_VERDICT_CACHE=1
+root=$(cd "$(dirname "$0")/.." && pwd)
+stage=$(mktemp -d)
+container=
+child=
+suspended=
+docker_local() {
+    env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
+        docker --host=unix:///var/run/docker.sock "$@"
+}
+cleanup() {
+    if [[ -n "$child" ]]; then kill "$child" 2>/dev/null || true; fi
+    if [[ -n "$suspended" ]]; then docker_local kill --signal=CONT "$container" >/dev/null || true; fi
+    if [[ -n "$container" ]]; then docker_local stop -t 10 "$container" >/dev/null || true; fi
+    rm -rf -- "$stage"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+cd "$stage"
+mkdir pkg examples
+cp -R "$root"/pkg/{core,rabbitmq} pkg/
+cp -R "$root"/examples/rabbitmq_demo examples/
+cp "$root"/scripts/broker-workspace.blood.in workspace.blood
+mv pkg/rabbitmq/package.lock package.lock
+blood pkg fetch
+cmp "$root"/pkg/rabbitmq/package.lock package.lock
+blood --frozen check
+blood --frozen lint pkg/rabbitmq/*.blood examples/rabbitmq_demo/*.blood
+blood --frozen build rabbitmq_demo.main --opt 2 -o ./demo
+if [[ ${1:-} == --check ]]; then exit 0; fi
+
+docker_local info --format 'Docker {{.ServerVersion}}'
+image=rabbitmq:4.4.2@sha256:af3a0072cf55bac9745554d5655efd2fe88ee796757977040f09b85f5f2bbf62
+container=$(docker_local run -d --rm --hostname kinetiq-test -p 127.0.0.1::5672 "$image")
+address=$(docker_local port "$container" 5672/tcp)
+[[ "$address" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+export KINETIQ_AMQP_URL="amqp://$address"
+for ((i=0; i<60; i++)); do
+    if docker_local logs "$container" 2>&1 | grep -F "Server startup complete" > /dev/null; then break; fi
+    docker_local inspect "$container" >/dev/null
+    sleep 1
+done
+docker_local exec "$container" rabbitmq-diagnostics -q check_port_listener 5672
+
+if [[ ${1:-} == --bench ]]; then
+    python3 "$root/scripts/broker-measure.py"
+    exit 0
+fi
+blood --frozen test --engine native --timeout 60 pkg/rabbitmq/integration_tests.blood 2>&1 | tee tests.log
+grep -Eq 'executed=8 passed=8 failed=0 skipped=0 refused=0' tests.log
+./demo publish order-basic
+./demo consume | tee received
+grep -q 'handling order-basic for billing, attempt 1' received
+grep -q 'generation=1 redelivered=false Disposition.Acked' received
+
+# Wait for the actual delivery or confirm-channel marker before fault injection.
+start_waiting() {
+    ./demo "$1" order-uncertain > "$1.log" 2>&1 &
+    child=$!
+    for ((i=0; i<150; i++)); do
+        if grep -q "$2" "$1.log"; then return; fi
+        if ! kill -0 "$child" 2>/dev/null; then break; fi
+        sleep 0.1
+    done
+    cat "$1.log"
+    exit 1
+}
+finish_child() {
+    if ! wait "$child"; then cat "$1.log"; child=; exit 1; fi
+    child=
+    cat "$1.log"
+}
+
+./demo publish order-before-kill
+start_waiting hold 'handling order-before-kill'
+kill -KILL "$child"
+status=0
+wait "$child" 2>/dev/null || status=$?
+child=
+[[ "$status" == 137 ]]
+./demo consume | tee redelivery
+grep -q 'handling order-before-kill for billing, attempt 1' redelivery
+grep -q 'redelivered=true Disposition.Acked' redelivery
+
+./demo publish order-reconnect
+start_waiting reconnect 'handling order-reconnect'
+docker_local exec "$container" rabbitmqctl -q close_all_connections 'Kinetiq recovery test'
+finish_child reconnect
+grep -q 'generation=2 redelivered=true Disposition.Acked' reconnect.log
+[[ $(grep -c 'handling order-reconnect' reconnect.log) == 2 ]]
+
+# Suspend this disposable broker's Erlang VM after opening the channel.
+# An unknown outcome may have reached a queue. Never automatically resend.
+start_waiting timeout 'window open'
+suspended=1
+docker_local kill --signal=STOP "$container" >/dev/null
+sleep 4
+docker_local kill --signal=CONT "$container" >/dev/null
+suspended=
+finish_child timeout
+grep -q 'Confirmation.Unknown' timeout.log
+# On this stalled server the timed-out write really did reach the queue.
+# One delivery, no implicit resend, no leaked older orders or unacked work.
+./demo consume | tee uncertain
+grep -q 'handling order-uncertain for billing, attempt 1' uncertain
+docker_local exec "$container" rabbitmqctl -q --no-table-headers list_queues name messages_ready messages_unacknowledged \
+    | awk '$1 == "kinetiq.q.billing" && $2 == "0" && $3 == "0" { ok = 1 } END { exit !ok }'
+echo 'RabbitMQ integration and process checks passed'

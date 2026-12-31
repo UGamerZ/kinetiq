@@ -1,0 +1,2 @@
+# ADR 0001 · Static typed binding
+Use one engine per payload family and one borrowed, scoped callback per runner. Route by stable ID inside the binding. SP-01 showed that typed effects cross a scoped fork when all providers are shareable. A registry of stored effectful callbacks cannot preserve that contract. Keep contracts and execution in the same package to allow a standalone Git subpath import without transitive workspace paths. Revisit separate packages when cross-package publishing is exercised on a stable toolchain.

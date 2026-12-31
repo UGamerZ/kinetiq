@@ -1,0 +1,65 @@
+namespace kinetiq
+
+@derive(Eq, Show)
+pub struct EventKey { pub name: str, pub version: u64 }
+
+pub struct Envelope<T> {
+    pub event_id: str
+    pub key: EventKey
+    pub timestamp_ms: u64
+    pub correlation_id: Option<str> = .None
+    pub causation_id: Option<str> = .None
+    pub payload: T
+}
+
+@derive(Copy, Show)
+pub struct RetryPolicy {
+    pub max_attempts: u64 = 3
+    pub initial_ms: u64 = 100
+    pub max_ms: u64 = 5000
+}
+
+pub struct Subscription {
+    pub id: str
+    pub key: EventKey
+    pub capacity: u64 = 64
+    pub concurrency: u64 = 1
+    pub retry: RetryPolicy = RetryPolicy {}
+    pub timeout_ms: u64 = 0
+}
+
+@derive(Copy)
+pub struct Limits {
+    pub pending: u64 = 4096
+    pub shutdown_ms: u64 = 10000
+}
+
+@derive(Copy, Eq, Show)
+pub enum ConfigError { Empty, DuplicateId, InvalidKey, InvalidLimit, InvalidPolicy, WorkerBudget }
+@derive(Copy, Eq, Show)
+pub enum Phase { Configuring, Running, Draining, Stopped }
+@derive(Copy, Eq, Show)
+pub enum Start { Started, AlreadyRunning, Closed }
+@derive(Copy, Eq, Show)
+pub enum Admission { Accepted, Partial, Rejected }
+@derive(Copy, Eq, Show)
+pub enum Status { Accepted, Full, Closed, NoRoute }
+@derive(Show)
+pub struct Target { pub id: str, pub status: Status }
+@derive(Show)
+pub struct Receipt { pub status: Admission, pub targets: Vec<Target> }
+@derive(Show)
+pub enum Outcome { Success, Retryable(str), Permanent(str), Cancelled }
+@derive(Copy, Eq, Show)
+pub enum Confirmation { Confirmed, Unroutable, Rejected, Unknown }
+
+/// Failed attempt 1 waits initial_ms. Clamp before multiplication.
+pub fn backoff_ms(policy: RetryPolicy, attempt: u64) -> u64 {
+    let delay = std.num.min(policy.initial_ms, policy.max_ms)
+    if delay == 0 { return 0 }
+    for _ in 1..attempt {
+        if delay > policy.max_ms / 2 { return policy.max_ms }
+        delay *= 2
+    }
+    delay
+}

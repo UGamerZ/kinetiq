@@ -1,0 +1,48 @@
+namespace kinetiq_diagnostics
+
+pub struct Batch {
+    pub lines: Vec<str> = []
+    pub failures: Vec<kinetiq.Failure> = []
+}
+
+pub shareable service Buffer { fn drain() -> Batch }
+
+/// In-memory adapter. Only registered labels enter the text log. Applications
+/// own the drain cadence and perform output outside the event worker.
+pub layer Buffered: kinetiq.Hooks, Buffer {
+    let storage: std.sync.Shared<std.sync.Mutex<Batch>> = std.sync.Shared.new_mutex(Batch {})
+    fn observe(event: kinetiq.Notice) -> bool {
+        let line = "stage=${event.stage} subscription=${event.subscription_id} key=${event.key.name} version=${event.key.version} attempt=${event.attempt}"
+        std.sync.Shared.with_mutex(storage) { mut batch =>
+            if batch.lines.len() >= 256 { false } else {
+                batch.lines.push(line.clone())
+                true
+            }
+        }
+    }
+    fn record(failure: kinetiq.Failure) -> bool {
+        std.sync.Shared.with_mutex(storage) { mut batch =>
+            if batch.failures.len() >= 64 { false } else {
+                batch.failures.push(failure.clone())
+                true
+            }
+        }
+    }
+    fn drain() -> Batch {
+        std.sync.Shared.with_mutex(storage) { mut batch => std.mem.replace(mut batch, Batch {}) }
+    }
+}
+
+test "bounded log keeps event IDs out of labels and exposes overflow" {
+    provide { Buffered } {
+        let notice = kinetiq.Notice {
+            stage: .Started, event_id: "sensitive", attempt: 1, subscription_id: "a",
+            key: kinetiq.EventKey { name: "orders.paid", version: 1 }
+        }
+        for _ in 0..256 { assert kinetiq.Hooks.observe(notice) }
+        assert !kinetiq.Hooks.observe(notice)
+        let first = Buffer.drain()
+        assert first.lines.len() == 256 && !first.lines[0].contains("sensitive")
+        assert Buffer.drain().lines.is_empty()
+    }
+}

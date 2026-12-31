@@ -1,0 +1,58 @@
+namespace rabbitmq_demo
+
+priv fn quantiles(mut times: Vec<u64>) -> str {
+    times.sort()
+    let n = times.len()
+    "${times[(50 * n - 1) / 100]},${times[(95 * n - 1) / 100]},${times[(99 * n - 1) / 100]}"
+}
+
+/// One in-flight event, including mandatory confirm, manual ACK and channel close.
+priv fn roundtrips(conn: amqp.Connection, s: kinetiq_rabbitmq.Subscription, count: u64) -> str
+    needs { amqp.Io } fails { amqp.Error } {
+    let confirms = Vec.with_capacity<u64>(count)
+    let total = Vec.with_capacity<u64>(count)
+    let event = kinetiq.Envelope {
+        event_id: "", key: s.route.key.clone(), timestamp_ms: 0, payload: Order { amount: 42 },
+    }
+    let allocations = std.perf.heap_allocs()
+    let bytes = std.perf.heap_bytes()
+    let start = std.perf.now_ns()
+    for i in 0..count {
+        event.event_id = "sample-$i"
+        event.timestamp_ms = std.sys.Clock.wall().ns.to_u64() / 1_000_000
+        let before = std.perf.now_ns()
+        let result = kinetiq_rabbitmq.publish(conn, s.route, event)?
+        assert result == .Confirmed
+        confirms.push(std.perf.now_ns() - before)
+        let receipt = kinetiq_rabbitmq.consume_one<Order>(conn, s, 3000, 1) { e, _, _ =>
+            if e.event_id == event.event_id && e.payload.amount == 42 { .Success } else { .Cancelled }
+        }?
+        assert receipt is .Some(r) && r.disposition == .Acked && !r.redelivered
+        total.push(std.perf.now_ns() - before)
+    }
+    let elapsed = std.perf.now_ns() - start
+    let alloc_count = std.perf.heap_allocs() - allocations
+    let alloc_bytes = std.perf.heap_bytes() - bytes
+    let publish = quantiles(mut confirms)
+    let e2e = quantiles(mut total)
+    "$count,$elapsed,$publish,$e2e,$alloc_count,$alloc_bytes"
+}
+
+priv fn measure(config: amqp.Config) -> u8 needs { amqp.Io, std.sys.Stdio } fails { amqp.Error, std.sys.IoError } {
+    let conn = amqp.Connection.connect_with(config)?
+    defer conn.close()
+    let ch = conn.create_channel()?
+    defer ch.close()
+    let s = orders()
+    s.id = "benchmark"
+    s.route.key.name = "benchmark.order"
+    s.declare(ch)?
+    let start = std.perf.now_ns()
+    for _ in 0..10000 { let _ = std.perf.now_ns().black_box() }
+    let clock = (std.perf.now_ns() - start) / 10000
+    let _ = roundtrips(conn, s, 10)?
+    let report = roundtrips(conn, s, 100)?
+    let rss = std.perf.peak_rss_bytes() ?? 0
+    std.sys.Stdio.write_out("$report,$clock,$rss\n")?
+    0
+}

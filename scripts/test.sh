@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export BLOOD_NO_VERDICT_CACHE=1
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+suite() {
+    # A successful subset must not pass if the compiler stopped discovering a package.
+    local minimum=$1
+    shift
+    echo "$PWD: blood --frozen test $*"
+    blood --frozen test --timeout 45 "$@" 2>&1 | tee "$log"
+    local pattern='executed=([0-9]+) passed=([0-9]+) failed=0 skipped=0 refused=0'
+    if [[ ! $(cat "$log") =~ $pattern ]] || (( BASH_REMATCH[1] < minimum || BASH_REMATCH[2] != BASH_REMATCH[1] )); then
+        echo "Expected at least $minimum tests and all selected tests to pass" >&2
+        exit 1
+    fi
+}
+suite 7 --engine vm --tag pure
+suite 35 --engine native
+for width in 1 2 4; do
+    BLOOD_THREADS=$width suite 24 --engine native kinetiq_testing
+done
+(
+    cd spikes/language
+    blood --frozen check
+    blood --frozen lint
+    suite 5 --engine native --skip-tag sim
+    suite 1 --engine vm --tag sim
+)
+(
+    cd spikes/packaging
+    blood --frozen check
+    suite 1 --engine native
+    blood --frozen run consumer.main
+)
+scripts/negative.sh

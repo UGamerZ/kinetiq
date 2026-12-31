@@ -1,0 +1,13 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+/measurements/
+/build/
+/bin/
+/hello_events
+/telemetry_pipeline
+/rabbitmq_demo
+/order_pipeline

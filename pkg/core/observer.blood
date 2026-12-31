@@ -1,0 +1,65 @@
+namespace kinetiq
+
+@derive(Copy, Eq, Show)
+pub enum Stage { Enqueued, Rejected, Started, Retrying, Succeeded, Failed, Cancelled, Shutdown }
+
+@derive(Show)
+pub struct Notice {
+    pub stage: Stage
+    pub subscription_id: str
+    pub key: EventKey
+    pub event_id: str
+    pub attempt: u64
+}
+
+@derive(Show)
+pub struct Failure {
+    pub event_id: str
+    pub subscription_id: str
+    pub attempts: u64
+    pub reason: str
+}
+
+/// Return false to report a telemetry or failure-storage error.
+pub shareable service Hooks {
+    fn observe(event: Notice) -> bool
+    fn record(failure: Failure) -> bool
+}
+
+pub layer Noop: Hooks {
+    fn observe(event: Notice) -> bool { true }
+    // Without an installed failure destination, never claim persistence.
+    fn record(failure: Failure) -> bool { false }
+}
+
+@derive(Show)
+pub struct Counters {
+    pub accepted: u64 = 0
+    pub rejected: u64 = 0
+    pub queued: u64 = 0
+    pub in_flight: u64 = 0
+    pub completed: u64 = 0
+    pub failed: u64 = 0
+    pub cancelled: u64 = 0
+    pub retries: u64 = 0
+    pub attempts: u64 = 0
+    pub sink_errors: u64 = 0
+    pub observer_errors: u64 = 0
+    pub handler_ns: u64 = 0
+}
+
+@derive(Show)
+pub struct ShutdownReport {
+    pub phase: Phase
+    pub accepted: u64 = 0
+    pub rejected: u64 = 0
+    pub completed: u64 = 0
+    pub failed: u64 = 0
+    pub cancelled: u64 = 0
+    pub not_drained: u64 = 0
+    pub retries: u64 = 0
+    pub attempts: u64 = 0
+    pub sink_errors: u64 = 0
+    pub observer_errors: u64 = 0
+    pub elapsed_ms: u64 = 0
+}

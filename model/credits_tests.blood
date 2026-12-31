@@ -1,0 +1,134 @@
+namespace admission
+
+// Admission is serialized, while take and settlement can race an unposted
+// send. One worker per route. A retry occupies the same worker until Finish.
+@derive(Copy)
+priv struct CreditPolicy {
+    capacity: u64
+    budget: u64
+    rounds: u64
+    credit_on_take: bool = false
+}
+
+@derive(Eq, Hash)
+priv struct Ledger {
+    offers: [u64; 2] = [0, 0]
+    accepted: [u64; 2] = [0, 0]
+    known_taken: [u64; 2] = [0, 0]
+    known_settled: u64 = 0
+    queued: [u64; 2] = [0, 0]
+    running: [u64; 2] = [0, 0]
+    finished: [u64; 2] = [0, 0]
+    posting: u64 = 2 // 0 or 1 while the corresponding sender holds the lock
+    false_full: bool = false
+    regressed: bool = false
+}
+
+@derive(Copy)
+priv enum Change { Offer(u64), Post, Take(u64), Finish(u64), Idle }
+
+priv fn pending(s: Ledger) -> u64 {
+    s.queued[0] + s.queued[1] + s.running[0] + s.running[1]
+}
+
+priv fn available(m: CreditPolicy, s: Ledger, i: u64) -> bool {
+    s.accepted[0] + s.accepted[1] - s.known_settled < m.budget &&
+        s.accepted[i] - s.known_taken[i] < m.capacity
+}
+
+priv fn change(m: CreditPolicy, s: Ledger, a: Change) -> Option<Ledger> {
+    let n = s.clone()
+    match a {
+        .Offer(i) => {
+            if s.posting != 2 || s.offers[i] == m.rounds { return .None }
+            n.offers[i] += 1
+            let total = s.accepted[0] + s.accepted[1]
+            if total - s.known_settled >= m.budget {
+                n.known_settled = s.finished[0] + s.finished[1]
+                if m.credit_on_take { n.known_settled += s.running[0] + s.running[1] }
+            }
+            if total - n.known_settled < m.budget && s.accepted[i] - s.known_taken[i] >= m.capacity {
+                n.known_taken[i] = s.finished[i] + s.running[i]
+            }
+            n.regressed = n.known_settled < s.known_settled || n.known_taken[i] < s.known_taken[i]
+            if available(m, n, i) {
+                n.queued[i] += 1
+                n.posting = i
+            } else if s.queued[i] < m.capacity && pending(s) < m.budget {
+                n.false_full = true
+            }
+        }
+        .Post => {
+            if s.posting == 2 { return .None }
+            n.accepted[s.posting] += 1
+            n.posting = 2
+        }
+        .Take(i) => {
+            if s.running[i] != 0 || s.queued[i] == 0 { return .None }
+            n.queued[i] -= 1
+            n.running[i] = 1
+        }
+        .Finish(i) => {
+            if s.running[i] == 0 { return .None }
+            n.running[i] = 0
+            n.finished[i] += 1
+        }
+        .Idle => {
+            if s.posting != 2 || pending(s) != 0 ||
+                s.offers[0] < m.rounds || s.offers[1] < m.rounds { return .None }
+        }
+    }
+    .Some(n)
+}
+
+impl verify.Model<Ledger, Change> for CreditPolicy {
+    fn init(_m: Self, mut out: Vec<Ledger>) { out.push(Ledger {}) }
+
+    fn actions(m: Self, s: Ledger, mut out: Vec<Change>) {
+        let all: [Change; 8] = [
+            .Offer(0), .Offer(1), .Post, .Take(0), .Take(1), .Finish(0), .Finish(1), .Idle
+        ]
+        for a in all { if change(m, s, a) is .Some(_) { out.push(a) } }
+    }
+
+    fn step(m: Self, s: Ledger, a: Change) -> Option<Ledger> { change(m, s, a) }
+
+    fn check(m: Self, s: Ledger, mut broken: Vec<verify.FailureId>) {
+        // Check independent queue/worker occupancy, even before Post.
+        if pending(s) > m.budget {
+            broken.push(verify.FailureId.invariant("credit", .Custom("pending")))
+        }
+        if s.false_full || s.regressed || s.known_settled > s.finished[0] + s.finished[1] {
+            broken.push(verify.FailureId.invariant("credit", .Custom("stale")))
+        }
+        for i in 0..2 {
+            let unposted: u64 = if s.posting == i { 1 } else { 0 }
+            let taken = s.finished[i] + s.running[i]
+            if s.known_taken[i] > taken || s.queued[i] > m.capacity ||
+                s.accepted[i] + unposted != s.queued[i] + taken {
+                broken.push(verify.FailureId.invariant("credit", .Custom("route")))
+            }
+        }
+    }
+}
+
+test "two routes refresh queue and pending credits on exhaustion" {
+    let sizes: [u64; 6] = [178, 336, 338, 619, 1951, 2803]
+    for capacity in 1..=2 {
+        for budget in 1..=3 {
+            let m = CreditPolicy { capacity, budget, rounds: capacity + 1 }
+            let graph = verify.spec<CreditPolicy, Ledger, Change>(m)
+                .explore(.{ name: "credit", deadlock: true })
+            assert graph.is_exhausted()
+            assert graph.states_len() == sizes[(capacity - 1) * 3 + budget - 1]
+        }
+    }
+}
+
+test "taking from one route must not give global credit to the other" {
+    let m = CreditPolicy { capacity: 1, budget: 1, rounds: 1, credit_on_take: true }
+    let result = verify.spec<CreditPolicy, Ledger, Change>(m)
+        .try_explore(.{ name: "early-credit", deadlock: true })
+    let check = verify.breaks("early-credit", result.verdict, op: .Some("credit"), kind: .Some(.Custom("pending")))
+    check.assert_caught()
+}

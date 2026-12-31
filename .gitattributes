@@ -1,0 +1,8 @@
+*.blood text eol=lf
+*.lock text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+# Unified diffs mark an empty context line with one space.
+*.patch text eol=lf whitespace=-blank-at-eol
+# Preserve Markdown hard line breaks in the supplied specification.
+docs/spec-v0.1.0.md whitespace=-blank-at-eol

@@ -1,0 +1,55 @@
+namespace stress
+
+// Recreate and release the full topology, including owned buffers, each cycle.
+priv fn cycle(round: u64) needs { std.tasks.Tasks, kinetiq.Hooks } fails { kinetiq.ConfigError } {
+    let key = kinetiq.EventKey { name: "stress.sample", version: 1 }
+    let retry = kinetiq.RetryPolicy { max_attempts: 2, initial_ms: 0 }
+    let engine = kinetiq.open<Vec<u8>>([
+        kinetiq.Subscription { id: "left", key: key.clone(), capacity: 8, concurrency: 2, retry },
+        kinetiq.Subscription { id: "right", key: key.clone(), capacity: 8, concurrency: 2, retry }
+    ], kinetiq.Limits { pending: 16 })?
+    defer kinetiq.release(move engine)
+    assert engine.start() == .Started
+    for i in 0..9 {
+        let event = kinetiq.Envelope {
+            event_id: "stress-$round-$i", key: key.clone(), timestamp_ms: 0,
+            payload: Vec.filled<u8>(4096, i.to_u8())
+        }
+        let receipt = engine.try_publish(event)
+        assert receipt.targets.len() == 2
+        for target in receipt.targets {
+            if i == 8 { assert target.status == .Full }
+            else { assert target.status == .Accepted }
+        }
+    }
+    assert engine.stop()
+    let report = kinetiq.serve(engine) { event, _id, attempt =>
+        if event.payload[4095] == 0 && attempt == 1 {
+            kinetiq.Outcome.Retryable("stress")
+        } else {
+            kinetiq.Outcome.Success
+        }
+    }
+    assert report.phase == .Stopped && report.not_drained == 0
+    assert report.accepted == 16 && report.completed == 16 && report.rejected == 2
+    assert report.retries == 2 && report.attempts == 18
+    assert report.cancelled == 0 && report.failed == 0
+}
+
+pub fn main() fails { kinetiq.ConfigError, std.sys.IoError } {
+    provide { std.tasks.PoolTasks, std.sys.SystemStdio, std.sys.SystemEnv, kinetiq.Noop } {
+        let rounds = std.num.parse_u64(std.sys.Env.arg(0) ?? "1024") ?? 0
+        assert rounds >= 1 && rounds <= 10000
+        for i in 1..=rounds {
+            cycle(i)?
+            if i % 128 == 0 && std.sys.Env.arg(1) is .Some("rss") {
+                let .Some(bytes) = std.perf.rss_bytes() else {
+                    std.sys.Stdio.write_out("$i,unavailable\n")?
+                    continue
+                }
+                std.sys.Stdio.write_out("$i,$bytes\n")?
+            }
+        }
+        std.sys.Stdio.write_out("completed ${rounds * 16} deliveries\n")?
+    }
+}

@@ -1,0 +1,50 @@
+namespace benchmarks
+
+priv fn consume(c: Config, obs: Observations, qs: Vec<std.sync.Channel<kinetiq.Envelope<Sample>>>) needs { std.tasks.Tasks } {
+    // Same task shape as Core, including the join before returning a result.
+    scope {
+        let jobs = Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
+        for route in 0..c.routes {
+            for _ in 0..c.workers {
+                let job = fork {
+                    loop {
+                        let item = try qs[route].recv()
+                        let .Ok(event) = move item else { break }
+                        if !handle(c, obs, event, route, 1) {
+                            assert handle(c, obs, event, route, 2)
+                        }
+                    }
+                }
+                jobs.push(move job)
+            }
+        }
+        for job in move jobs { std.tasks.Task.join_ok(move job) }
+    }
+}
+
+priv fn raw(c: Config, obs: Observations) -> Record needs { std.tasks.Tasks, std.sys.Clock } {
+    let qs = Vec.new_linear<std.sync.Channel<kinetiq.Envelope<Sample>>>()
+    for _ in 0..c.routes {
+        qs.push_linear(std.sync.Channel.new<kinetiq.Envelope<Sample>>(capacity(c)))
+    }
+    let record = scope {
+        let task = fork { if !c.saturation { consume(c, obs, qs) } }
+        let rec = publish(c) { event =>
+            let accepted: u64 = 0
+            for route in 0..c.routes {
+                match qs[route].try_send(event.clone()) {
+                    .Ok(_) => { accepted += 1 },
+                    .Err(.Full { .. }) => {},
+                    .Err(.Closed { .. }) => { assert false }
+                }
+            }
+            accepted
+        }
+        for route in 0..c.routes { std.sync.Channel.close(qs[route]) }
+        std.tasks.Task.join_ok(move task)
+        if c.saturation { consume(c, obs, qs) }
+        rec
+    }
+    for q in move qs { std.sync.Channel.release(move q) }
+    record
+}

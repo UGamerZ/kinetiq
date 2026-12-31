@@ -1,0 +1,49 @@
+# Public API for 0.1.0
+
+All names below belong to `kinetiq` unless qualified. The linked sources are the authoritative Blood signatures. Inspect them locally with `blood map --sig 'kinetiq.*'`. Until 1.0 pin an exact revision, review the changelog and repeat the consumer check on every upgrade.
+
+## [Identity and settings](../pkg/core/contracts.blood)
+
+`Envelope<T>` owns an opaque application-supplied `event_id`, `key`, UTC epoch `timestamp_ms`, optional `correlation_id` and `causation_id`, and a payload. Use a nonempty stable ID. Local publication trusts IDs and timestamps. The application owns uniqueness. `stamp(key, move payload)` reads `IdSource.next()` and `std.sys.Clock.wall()` for a nonnegative UTC timestamp.
+
+`EventKey { name, version }` requires two ASCII segments separated by one dot. Use letters, digits, underscores and hyphens. Versions start at one. `Subscription { id, key, ... }` requires a nonblank ID unique in this topology. Routing compares both fields of the key, independent of the type's spelling.
+
+| Field | Default | Range |
+|---|---:|---|
+| Subscription.capacity | 64 | 1–65,536 queued copies |
+| Subscription.concurrency | 1 | 1–64, sum ≤64 per engine |
+| Subscription.retry.max_attempts | 3 | 1–10 including first invocation |
+| Subscription.retry.initial_ms | 100 | 0 through max_ms |
+| Subscription.retry.max_ms | 5,000 | 0–86,400,000 |
+| Subscription.timeout_ms | 0 | 0 disables, ≤86,400,000 |
+| Limits.pending | 4,096 | positive, shared by all routes in one engine |
+| Limits.shutdown_ms | 10,000 | 0 for immediate cancellation, ≤86,400,000 |
+
+For multiple typed engines, call [`validate_topology(groups)`](../pkg/core/topology.blood) at the composition root with one list of subscriptions per payload family. It rejects empty groups, duplicate IDs anywhere, and a schema key bound to different groups. Multiple subscribers within one group may share the key. This optional check does not discover engines created elsewhere.
+
+`validate(configs, limits)` returns the worker count or fails with `ConfigError`. `open<T>(configs, limits)` runs validation and takes an independent copy of the settings. Use owned, portable, shareable, cloneable payloads. The compiler rejects incompatible event types, views in channels, dropped engine handles and non-shareable services in worker closures. Check these refusals with `scripts/negative.sh`.
+
+## [Publishing and inspection](../pkg/core/local.blood)
+
+| Operation | Result |
+|---|---|
+| `e.start()` | Started, AlreadyRunning or Closed |
+| `e.try_publish(event)` | Receipt with Accepted, Partial or Rejected and ordered Target records |
+| `e.try_publish_into(event, mut targets)` | Admission and ordered results in a caller-owned `Vec<kinetiq.Target>` |
+| `e.try_publish_to(id, event)` | One matching ID and key, otherwise NoRoute |
+| `e.metrics(id)` | Optional Counters snapshot for a registered ID |
+| `e.report()` | Aggregate ShutdownReport with current phase, outstanding and terminal counts |
+| `e.stop()` | True only on transition from Running to Draining |
+| `kinetiq.release(move e)` | Consumes state and queues after work has settled |
+
+Publish borrows the envelope. The ordinary receipt owns its results. To avoid allocating a fresh vector on every call in a loop, declare `let targets = Vec.new<kinetiq.Target>()` once per producer and pass `mut targets` to `try_publish_into`. Each call clears and refills the vector, even for a complete refusal. Inspect it before the next call. Retain a copy when individual results must outlive the buffer. See the [mixed-route example test](../pkg/testing/contract_tests.blood).
+
+Each target carries `id` and `status`. If nothing matches, the single NoRoute target contains the requested ID or an empty string for broadcast. NoRoute counts once at engine level. The associated rejection notice uses empty labels and version zero.
+
+## [Worker and observation](../pkg/core/execution.blood)
+
+`kinetiq.serve(e, handler)` runs the worker group and returns a ShutdownReport. The inline handler receives the envelope, subscription ID and one-based attempt. Use `Outcome.Success`, `Retryable(reason)`, `Permanent(reason)` or `Cancelled`. Map declared Blood failures explicitly at the binding. `e.expired()` lets cooperative application code check cancellation or the drain deadline. No hook runs under the admission mutex.
+
+Provide `std.tasks.PoolTasks` for native execution and a shareable `Hooks` layer for publication and execution. `observe(Notice)` and `record(Failure)` return a boolean acknowledging their own work. The default example explicitly binds `Noop`, which acknowledges notices and reports failure storage as unavailable. `kinetiq_diagnostics.Buffered` holds up to 256 text lines and 64 failures per drain. Its `Buffer.drain()` takes the current batch. `kinetiq_testing.Recording` stores test history and issues deterministic IDs. Combine it with `std.sys.Clock.Test` or `Fixed`. `kinetiq_testing.Broken` refuses both operations.
+
+[Counter fields](../pkg/core/observer.blood) include queued, in_flight, attempts, retries, terminal counts, observer_errors, sink_errors and cumulative handler_ns. Attempt counts advance immediately before calling the handler, after the Started observer returns. A cancellation during that observer can leave a Started notice with no handler call. Handler time accumulates across attempts and is added to the snapshot when the delivery settles. It excludes retry backoff. Use registered key and ID labels only. Event IDs belong in failure records, never metric labels. The in-memory test history is unbounded and intended only for finite tests.

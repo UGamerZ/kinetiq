@@ -1,0 +1,27 @@
+# Changelog
+
+## 0.1.0 — local candidate, unreleased
+
+- Added typed envelopes, stable versioned routes and immutable subscription settings.
+- Added bounded local queues, fail-fast per-subscription receipts and addressed publication.
+- Added competing workers, limited exponential retry, terminal failure capture, observer layers and cooperative shutdown.
+- Added test fixtures, a bounded interleaving model, native memory stress and raw-channel performance measurements.
+- Added the optional RabbitMQ transport with strict envelopes, bounded confirms, manual settlement, dead lettering and reconnection.
+- Added runnable fan-out, two-stage order and telemetry examples, a private two-process broker demo and Linux/macOS CI.
+
+### Serial validation
+
+- Added cross-engine topology checks, caller-owned publication results and independent worker counters.
+- Closed admission on parent cancellation and prevented a late handler start after a synchronous observer.
+- Bounded reconnect attempts and guarded uncertain broker settlements.
+- Added sequential performance runs and scheduler diagnostics in [the report](docs/sustained.md).
+
+### Pre-release review
+
+- Fixed a race in which a handler could report success after the drain deadline if the alarm task had not run.
+- Separated publisher locking from worker progress and kept queue and pending accounting consistent under concurrent inspection.
+- Added live, fixed-capacity measurements against both raw Channel and the previous Core. Retained the original burst data.
+- Prevented one-shot RabbitMQ consumers from receiving extra deliveries while settling and closing.
+- Expanded lifecycle, histogram and broker tests. Both broker queues are now checked for every expected event ID.
+
+See [acceptance evidence and pending checks](docs/release-notes.md). The MIT license proposal awaits owner approval.

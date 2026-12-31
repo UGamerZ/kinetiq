@@ -1,0 +1,14 @@
+# Blood capability checks
+Blood 0.0.28 (#de7e0ab5, store #b6a0044a), release tag c3b7430d145ebedb7248e0b92a86780d14c8c211, Debian 13 x86_64, Clang 19.1.7. Verified release SHA256SUMS and reviewed release notes, SECURITY and the installed share/skill/SKILL.md. See SECURITY.md for advisory review.
+
+Inspected `blood --help`, `blood guide` (language, ownership, effects, concurrency, testing, packages), `blood map --sig 'std.sync.*Channel*' 'std.*Mutex*' std.tasks.for_n_bounded`, `blood pkg search schedule` and `blood pkg add schedule --dry-run`. Schedule would add a Clock grant. Core needs only a saturating deterministic delay and interruptible Tasks waits. Use the standard Clock test providers and explicit counter snapshots instead of pulling in a telemetry stack.
+
+Run from spikes/language with BLOOD_NO_VERDICT_CACHE=1. `blood check`, `blood test --engine native --skip-tag sim` (5 passed), `blood test --engine vm --tag sim` (1 passed).
+
+* SP-01. Inline borrowed closures can carry effects through a generic scoped fork. Order uses Tax and a typed failure, Ping uses Clock. No stored callbacks.
+* SP-02. Moved Envelope returned in both Full and Closed, retried on b. Channel of view str refused with [access] rejected trait_impl, no impl of Portable. Every linear queue released.
+* SP-03. Explicit clone per subscriber, tested beyond inline str length. O(payload bytes × subscriptions) for owned variable sized payloads.
+* SP-04. PoolTasks parallel_for drained two closed, previously full queues with 1+2 workers. 64 maximum independent parallel_for runs, 8 MiB stack per pool worker per guide. Never assume all slots run simultaneously.
+* SP-05. Deterministic VM advanced exactly 10 ms on sleep. Native explicitly refused this test with “the test runs VM fibers”. Separate native Clock.Test advance and PoolTasks token cancellation passed.
+* SP-06. In spikes/packaging run blood pkg lock, blood --frozen check, blood --frozen test --engine native and blood --frozen run consumer.main. Passed, one test. Standalone Path outside workspace failed (“does not resolve to a workspace member”). Explicit workspace with caps [] worked. VM refused the channel test (“host effects require native execution”).
+* SP-07. See [broker gate](adr/0004-rabbitmq-gate.md) for the independent, live test matrix.

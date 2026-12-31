@@ -1,0 +1,9 @@
+Package {
+    name: "telemetry_pipeline"
+    entry: "telemetry_pipeline.main"
+    caps: [.Stdio, .Scheduler, .Clock]
+    deps: [
+        Dep { name: "kinetiq", caps: [] }
+        Dep { name: "kinetiq_diagnostics", caps: [] }
+    ]
+}

@@ -1,0 +1,27 @@
+namespace kinetiq
+
+@derive(Copy, Eq, Show)
+pub enum TopologyError { Empty, DuplicateId, AmbiguousSchema }
+
+/// Pass one group per typed engine at the composition root. A versioned
+/// event key belongs to one family but may feed several subscribers there.
+/// Each engine still validates its own configuration and limits on open.
+pub fn validate_topology(groups: Vec<Vec<Subscription>>) fails { TopologyError } {
+    if groups.is_empty() { fail .Empty }
+    for i in 0..groups.len() {
+        let group = groups[i]
+        if group.is_empty() { fail .Empty }
+        for j in 0..group.len() {
+            let sub = group[j]
+            for k in 0..j {
+                if group[k].id == sub.id { fail .DuplicateId }
+            }
+            for prior in 0..i {
+                for other in groups[prior] {
+                    if other.id == sub.id { fail .DuplicateId }
+                    if other.key == sub.key { fail .AmbiguousSchema }
+                }
+            }
+        }
+    }
+}

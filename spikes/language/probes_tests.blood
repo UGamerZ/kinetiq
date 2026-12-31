@@ -1,0 +1,111 @@
+namespace probes
+
+@derive(Copy) priv struct Order { cents: u64 }
+priv struct Ping { ip: str }
+@derive(Copy) priv struct Envelope<T> { payload: T }
+@derive(Copy) priv struct Invalid {}
+priv shareable service Tax { fn rate() -> u64 }
+priv layer Fixed: Tax { fn rate() -> u64 { 2 } }
+priv fn bill(x: Order) -> u64 needs { Tax } fails { Invalid } {
+    if x.cents == 0 { fail Invalid {} }
+    x.cents * Tax.rate()
+}
+priv fn check_ping(x: Ping) -> u64 needs { std.sys.Clock } {
+    x.ip.len() + std.sys.Clock.now()
+}
+
+priv fn run<T: std.Shareable>(x: T, handler: T -> u64 from { handler }) -> u64 needs { std.tasks.Tasks } {
+    scope {
+        let worker = fork { handler(x) }
+        std.tasks.Task.join_ok(move worker)
+    }
+}
+
+test "SP01 scoped effects" {
+    provide { std.tasks.PoolTasks, Fixed, std.sys.Clock.Fixed } {
+        assert run(Order { cents: 2 }) { x => bill(x) ?? 0 } == 4
+        assert run(Ping { ip: "abc" }, check_ping) == 3
+    }
+}
+
+test "SP02 SP03 recover item and copy" {
+    let a = std.sync.Channel.new<Envelope<Ping>>(1)
+    let b = std.sync.Channel.new<Envelope<Ping>>(1)
+    defer std.sync.Channel.release(move a)
+    defer std.sync.Channel.release(move b)
+    let e = Envelope { payload: Ping { ip: "a long string that exceeds inline storage" } }
+    assert a.try_send(e.clone()).is_ok()
+    let .Err(.Full { item }) = a.try_send(e.clone()) else { fail Invalid {} }
+    assert b.try_send(move item).is_ok()
+    std.sync.Channel.close(a)
+    let .Err(.Closed { item: recovered }) = a.try_send(e.clone()) else { fail Invalid {} }
+    assert recovered.payload.ip == e.payload.ip
+    assert a.recv()?.payload.ip == e.payload.ip
+    assert b.recv()?.payload.ip == e.payload.ip
+}
+
+test "SP04 drain two full queues" {
+    provide { std.tasks.PoolTasks } {
+        let a = std.sync.Channel.new<u64>(8)
+        let b = std.sync.Channel.new<u64>(8)
+        defer std.sync.Channel.release(move a)
+        defer std.sync.Channel.release(move b)
+        for i in 0..8 {
+            assert a.try_send(i).is_ok()
+            assert b.try_send(i).is_ok()
+        }
+        std.sync.Channel.close(a)
+        std.sync.Channel.close(b)
+        let hits = std.sync.Atomic.new<u64>(0)
+        std.tasks.parallel_for(3) { i =>
+            loop {
+                let r = if i == 0 { a.try_recv() } else { b.try_recv() }
+                if r.is_err() { break }
+                let _ = hits.fetch_add(1, .Relaxed)
+            }
+        }
+        assert hits.load(.Acquire) == 16
+    }
+}
+
+@tag("sim")
+test "SP05 simulated retry and cancel" {
+    provide { std.tasks.Tasks.Deterministic, std.tasks.SimClock, Fixed } {
+        scope {
+            let before = std.sys.Clock.now()
+            assert (try bill(Order { cents: 0 })).is_err()
+            std.tasks.sleep(std.time.millis(10))?
+            let elapsed = std.sys.Clock.now() - before
+            assert elapsed == 10000000
+            assert bill(Order { cents: 1 })? == 2
+            let token = std.tasks.scope_token()
+            token.cancel()
+            assert token.is_cancelled()
+        }
+    }
+}
+
+test "SP05 native token and controlled time" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Test, Fixed } {
+        scope {
+            let before = std.sys.Clock.Test.reading()
+            assert (try bill(Order { cents: 0 })).is_err()
+            std.sys.Clock.Test.advance(std.time.millis(10))
+            assert std.sys.Clock.Test.reading() - before == 10000000
+            assert bill(Order { cents: 1 })? == 2
+            let token = std.tasks.scope_token()
+            token.cancel()
+            assert token.is_cancelled()
+        }
+    }
+}
+
+priv fn test_run<T: std.Shareable>(x: T, h: (T, str, u64) -> str from { h }) -> str needs { std.tasks.Tasks } {
+    scope {
+        let j = fork { h(x, "hi", 1).clone() }
+        std.tasks.Task.join_ok(move j)
+    }
+}
+test "forward callback" {
+    provide { std.tasks.PoolTasks } { assert test_run(1u64) { _x, id, _n => id.clone() } == "hi" }
+}

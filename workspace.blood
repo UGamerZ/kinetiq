@@ -1,0 +1,1 @@
+Workspace { members: ["pkg/core", "pkg/testing", "pkg/diagnostics", "examples/hello_events", "examples/telemetry_pipeline", "examples/order_pipeline", "benchmarks", "stress", "sustained"], toolchain: "0.0.28" }

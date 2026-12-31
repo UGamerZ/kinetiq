@@ -1,0 +1,38 @@
+namespace hello_events
+
+@derive(Copy) priv struct Order { cents: u64 }
+
+priv fn bill(order: Order) -> kinetiq.Outcome {
+    if order.cents > 0 { .Success } else { .Permanent("empty order") }
+}
+
+priv fn notify(event_id: str) -> kinetiq.Outcome {
+    if event_id.is_empty() { .Permanent("missing order id") } else { .Success }
+}
+
+pub fn main() fails { kinetiq.ConfigError, std.sys.IoError } {
+    provide { std.tasks.PoolTasks, std.sys.SystemStdio, kinetiq.Noop } {
+        let key = kinetiq.EventKey { name: "orders.created", version: 1 }
+        let app = kinetiq.open<Order>([
+            kinetiq.Subscription { id: "billing", key: key.clone() },
+            kinetiq.Subscription { id: "notifications", key: key.clone(), concurrency: 2 }
+        ], kinetiq.Limits {})?
+        defer kinetiq.release(move app)
+        assert app.start() == .Started
+        let event = kinetiq.Envelope {
+            event_id: "order-7", key, timestamp_ms: 1700000000000, payload: Order { cents: 790 }
+        }
+        let receipt = app.try_publish(event)
+        assert receipt.status == .Accepted
+        let _ = app.stop()
+        let report = kinetiq.serve(app) { order, id, _attempt =>
+            match id {
+                "billing" => bill(order.payload)
+                "notifications" => notify(order.event_id)
+                _ => kinetiq.Outcome.Permanent("unbound subscription")
+            }
+        }
+        assert report.completed == 2
+        std.sys.Stdio.write_out("orders.created: ${report.completed} deliveries completed\n")?
+    }
+}

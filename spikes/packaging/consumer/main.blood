@@ -1,0 +1,9 @@
+namespace consumer
+
+pub fn main() -> u8 {
+    if echo.round_trip(42) == 42 { 0 } else { 1 }
+}
+
+test "import with no host grants" {
+    assert echo.round_trip(42) == 42
+}

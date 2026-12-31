@@ -1,0 +1,127 @@
+namespace admission
+
+// One subscription, two one-shot publishers (1 and 2), two competing slots.
+// Each step is a linearization point. Zero denotes a vacant queue/worker slot.
+@derive(Eq, Hash, Copy)
+priv enum Delivery { New, Closed, Full, Accepted, Completed, Cancelled }
+
+@derive(Eq, Hash, Copy)
+priv struct State {
+    outcome: [Delivery; 2] = [.New, .New]
+    queue: [u64; 2] = [0, 0]
+    worker: [u64; 2] = [0, 0]
+    pending: u64 = 0
+    draining: bool = false
+    expired: bool = false
+    joined: bool = false
+}
+
+@derive(Copy)
+priv enum Action { Publish(u64), Take(u64), Finish(u64), Stop, Deadline, Join, Idle }
+
+@derive(Copy)
+priv struct Topology { capacity: u64, budget: u64, lose_on_close: bool = false }
+
+priv fn settled(s: State) -> bool {
+    s.joined && s.outcome[0] != .New && s.outcome[1] != .New
+}
+
+priv fn transition(m: Topology, s: State, action: Action) -> Option<State> {
+    let n = s
+    match action {
+        .Publish(i) => {
+            if s.outcome[i] != .New { return .None }
+            if s.draining {
+                n.outcome[i] = .Closed
+            } else if s.pending == m.budget || s.queue[m.capacity - 1] != 0 {
+                n.outcome[i] = .Full
+            } else {
+                n.outcome[i] = .Accepted
+                let tail: u64 = if s.queue[0] == 0 { 0 } else { 1 }
+                n.queue[tail] = i + 1
+                n.pending += 1
+            }
+        }
+        .Take(i) => {
+            if s.worker[i] != 0 || s.queue[0] == 0 { return .None }
+            n.worker[i] = s.queue[0]
+            n.queue = [s.queue[1], 0]
+        }
+        .Finish(i) => {
+            if s.worker[i] == 0 { return .None }
+            n.outcome[s.worker[i] - 1] = if s.expired { .Cancelled } else { .Completed }
+            n.worker[i] = 0
+            n.pending -= 1
+        }
+        .Stop => {
+            if s.draining { return .None }
+            n.draining = true
+            if m.lose_on_close { n.queue = [0, 0] }
+        }
+        .Deadline => {
+            if !s.draining || s.expired || s.joined { return .None }
+            n.expired = true
+        }
+        .Join => {
+            if !s.draining || s.pending != 0 || s.joined { return .None }
+            n.joined = true
+        }
+        .Idle => if !settled(s) { return .None }
+    }
+    .Some(n)
+}
+
+impl verify.Model<State, Action> for Topology {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, s: State, mut out: Vec<Action>) {
+        let all: [Action; 10] = [
+            .Publish(0), .Publish(1), .Take(0), .Take(1), .Finish(0), .Finish(1),
+            .Stop, .Deadline, .Join, .Idle
+        ]
+        for a in all { if transition(m, s, a) is .Some(_) { out.push(a) } }
+    }
+
+    fn step(m: Self, s: State, a: Action) -> Option<State> { transition(m, s, a) }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        let admitted: u64 = 0
+        for id in 1..=2 {
+            let copies: u64 = 0
+            for slot in 0..2 {
+                if s.queue[slot] == id { copies += 1 }
+                if s.worker[slot] == id { copies += 1 }
+            }
+            let expected: u64 = if s.outcome[id - 1] == .Accepted { 1 } else { 0 }
+            if copies != expected {
+                broken.push(verify.FailureId.invariant("delivery", .Custom("ownership")))
+            }
+            admitted += expected
+        }
+        if s.pending != admitted || s.pending > m.budget || (s.joined && admitted != 0) ||
+            (m.capacity == 1 && s.queue[1] != 0) {
+            broken.push(verify.FailureId.invariant("admission", .Custom("budget")))
+        }
+    }
+}
+
+test "exhaustive bounded admission and cooperative shutdown" {
+    for capacity in 1..=2 {
+        for budget in 1..=2 {
+            let model = Topology { capacity, budget }
+            let graph = verify.spec<Topology, State, Action>(model)
+                .explore(.{ name: "admission", deadlock: true })
+            assert graph.is_exhausted()
+            let expected: u64 = if capacity == 1 && budget == 2 { 158 } else { 132 }
+            assert graph.states_len() == expected
+        }
+    }
+}
+
+test "detect an implementation which discards queued events at close" {
+    let mutant = Topology { capacity: 1, budget: 2, lose_on_close: true }
+    let result = verify.spec<Topology, State, Action>(mutant)
+        .try_explore(.{ name: "drop-on-stop", deadlock: true })
+    let check = verify.breaks("drop-on-stop", result.verdict, op: .Some("delivery"), kind: .Some(.Custom("ownership")))
+    check.assert_caught()
+}

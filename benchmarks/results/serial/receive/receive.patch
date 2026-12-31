@@ -1,0 +1,28 @@
+--- a/pkg/core/execution.blood
++++ b/pkg/core/execution.blood
+@@ -70,6 +70,15 @@
+     e.progress.with { mut s => finish(mut s, i, stage, lost, duration) }
+ }
+ 
++priv fn take<T: std.Portable>(q: std.sync.Channel<Envelope<T>>) -> Option<Envelope<T>> needs { std.tasks.Tasks } {
++    for _ in 0..4 {
++        if (move q.try_recv()) is .Ok(event) { return .Some(move event) }
++    }
++    let item = try q.recv()
++    let .Ok(event) = move item else { return .None }
++    .Some(move event)
++}
++
+ priv fn worker<T: std.Portable + std.Shareable>(e: Engine<T>, i: u64,
+     handler: (Envelope<T>, str, u64) -> Outcome from {}) needs { std.tasks.Tasks, Hooks } {
+     loop {
+@@ -78,8 +87,7 @@
+             let _ = e.stop()
+             break
+         }
+-        let item = try e.queues[i].recv()
+-        let .Ok(event) = move item else {
++        let .Some(event) = move take(e.queues[i]) else {
+             if std.tasks.scope_cancelled() { let _ = e.stop() }
+             break
+         }

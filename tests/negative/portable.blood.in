@@ -1,0 +1,6 @@
+namespace negative
+
+pub fn invalid() {
+    let queue = std.sync.Channel.new<view str>(1)
+    std.sync.Channel.release(move queue)
+}

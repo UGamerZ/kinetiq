@@ -1,0 +1,6 @@
+Package {
+    name: "consumer"
+    entry: "consumer.main"
+    deps: [Dep { name: "echo", source: .Path { path: "../provider" }, caps: [] }]
+    caps: []
+}

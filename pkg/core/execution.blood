@@ -1,0 +1,162 @@
+namespace kinetiq
+
+pub fn Engine.expired<T>(e: Engine<T>) -> bool {
+    let since = e.stop_time.load(.Acquire)
+    std.tasks.scope_cancelled() || (since != std.u64.MAX &&
+        std.perf.now_ns() - since >= e.limits.shutdown_ms * 1000000)
+}
+
+priv fn finish(mut s: Progress, i: u64, stage: Stage, lost: bool, elapsed: u64) {
+    s.settled += 1
+    s.metrics[i].handler_ns += elapsed
+    if stage == .Succeeded { s.metrics[i].completed += 1 }
+    if stage == .Failed { s.metrics[i].failed += 1 }
+    if stage == .Cancelled { s.metrics[i].cancelled += 1 }
+    if lost { s.metrics[i].sink_errors += 1 }
+}
+
+priv fn execute<T: std.Portable + std.Shareable>(e: Engine<T>, i: u64, event: Envelope<T>,
+    handler: (Envelope<T>, str, u64) -> Outcome from {}) needs { std.tasks.Tasks, Hooks } {
+    let c = e.configs[i]
+    let stage = Stage.Cancelled
+    let attempt: u64 = 0
+    let lost = false
+    let duration: u64 = 0
+    let _ = e.takes[i].fetch_add(1, .Release)
+    while !e.expired() {
+        notify(e, i, .Started, event.event_id, attempt + 1)
+        // A synchronous Started hook can itself stop the engine. Count only
+        // actual invocations, without ever rolling the attempt counter back.
+        if e.expired() { break }
+        attempt += 1
+        let _ = e.starts[i].fetch_add(1, .Release)
+        let before = std.perf.now_ns()
+        let (outcome, elapsed) = if c.timeout_ms == 0 {
+            let result = handler(event, c.id, attempt)
+            (move result, std.perf.now_ns() - before)
+        } else {
+            scope {
+                timed(std.tasks.scope_token(), before, c.timeout_ms, event, c.id, attempt, handler)
+            }
+        }
+        duration += elapsed
+        if e.expired() || (c.timeout_ms > 0 && elapsed >= c.timeout_ms * 1000000) { break }
+        if outcome is .Success { stage = .Succeeded; break }
+        if outcome is .Cancelled { break }
+        if outcome is .Retryable(_) && attempt < c.retry.max_attempts {
+            e.progress.with { mut s => s.metrics[i].retries += 1 }
+            notify(e, i, .Retrying, event.event_id, attempt)
+            let wait = backoff_ms(c.retry, attempt)
+            while wait > 0 && !e.expired() {
+                let step = std.num.min(wait, 10)
+                if (try std.tasks.sleep(std.time.millis(step.to_i64()))).is_err() { break }
+                wait -= step
+            }
+            if wait > 0 { break }
+            continue
+        }
+        let reason = match outcome {
+            .Permanent(msg) => msg.clone()
+            .Retryable(msg) => msg.clone()
+            _ => ""
+        }
+        stage = .Failed
+        lost = !Hooks.record(Failure {
+            event_id: event.event_id.clone(), subscription_id: c.id.clone(), attempts: attempt, reason
+        })
+        break
+    }
+    notify(e, i, stage, event.event_id, attempt)
+    e.progress.with { mut s => finish(mut s, i, stage, lost, duration) }
+}
+
+priv fn worker<T: std.Portable + std.Shareable>(e: Engine<T>, i: u64,
+    handler: (Envelope<T>, str, u64) -> Outcome from {}) needs { std.tasks.Tasks, Hooks } {
+    loop {
+        // Buffered receives can still succeed after parent cancellation.
+        if std.tasks.scope_cancelled() {
+            let _ = e.stop()
+            break
+        }
+        let item = try e.queues[i].recv()
+        let .Ok(event) = move item else {
+            if std.tasks.scope_cancelled() { let _ = e.stop() }
+            break
+        }
+        execute(e, i, event, handler)
+    }
+}
+
+pub fn serve<T: std.Portable + std.Shareable>(e: Engine<T>,
+    handler: (Envelope<T>, str, u64) -> Outcome from {}) -> ShutdownReport needs { std.tasks.Tasks, Hooks } {
+    let first = e.state.with { mut s =>
+        if s.serving || s.phase == .Configuring { false }
+        else { s.serving = true; true }
+    }
+    if !first { return e.report() }
+    scope {
+        let token = std.tasks.scope_token()
+        let done = std.sync.WaitFlag.new()
+        defer std.sync.WaitFlag.close(move done)
+        let alarm = fork {
+            if e.closed.wait_cancel(.None) {
+                let start = e.stop_time.load(.Acquire)
+                let elapsed = std.perf.now_ns() - start
+                let limit = e.limits.shutdown_ms * 1000000
+                if elapsed >= limit || !done.wait_cancel(.Some(limit - elapsed)) { token.cancel() }
+            } else {
+                let _ = e.stop()
+            }
+        }
+        let jobs = Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
+        for i in 0..e.configs.len() {
+            for _ in 0..e.configs[i].concurrency {
+                let job = fork { worker(e, i, handler) }
+                jobs.push(move job)
+            }
+        }
+        for job in move jobs { std.tasks.Task.join_ok(move job) }
+        done.notify_all()
+        std.tasks.Task.join_ok(move alarm)
+    }
+    // An enclosing scope can cancel a blocked receive concurrently with a send.
+    // Once all jobs have joined, settle any remaining ownership here.
+    let _ = e.stop()
+    for i in 0..e.configs.len() {
+        loop {
+            let .Ok(event) = e.queues[i].try_recv() else { break }
+            let _ = e.takes[i].fetch_add(1, .Release)
+            notify(e, i, .Cancelled, event.event_id, 0)
+            e.progress.with { mut s =>
+                s.settled += 1
+                s.metrics[i].cancelled += 1
+            }
+        }
+        notify(e, i, .Shutdown, "", 0)
+    }
+    e.state.with { mut s =>
+        s.finished_ns = std.perf.now_ns()
+        s.phase = .Stopped
+    }
+    e.report()
+}
+
+// A scoped alarm borrows only the token and flag. The handler stays on its
+// original worker, so a timed-out callback cannot outlive its delivery.
+priv fn timed<T: std.Portable + std.Shareable>(token: std.tasks.CancelToken, before: u64, ms: u64, event: Envelope<T>, id: str, attempt: u64,
+    handler: (Envelope<T>, str, u64) -> Outcome from {}) -> (Outcome, u64) from {} needs { std.tasks.Tasks } {
+    let done = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move done)
+    let limit = ms * 1000000
+    scope {
+        let alarm = fork {
+            let elapsed = std.perf.now_ns() - before
+            if elapsed >= limit || !done.wait_cancel(.Some(limit - elapsed)) { token.cancel() }
+        }
+        let result = handler(event, id, attempt)
+        let elapsed = std.perf.now_ns() - before
+        done.notify_all()
+        std.tasks.Task.join_ok(move alarm)
+        (move result, elapsed)
+    }
+}

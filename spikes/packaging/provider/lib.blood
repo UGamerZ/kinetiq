@@ -1,0 +1,9 @@
+namespace echo
+
+pub fn round_trip(value: u64) -> u64 {
+    let channel = std.sync.Channel.new<u64>(1)
+    defer std.sync.Channel.release(move channel)
+    if channel.try_send(value) is .Err(_) { return 0 }
+    if channel.try_recv() is .Ok(result) { return result }
+    0
+}

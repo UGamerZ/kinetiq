@@ -1,0 +1,67 @@
+namespace order_pipeline
+
+@derive(Copy) priv struct Order { units: u64, cents_each: u64 }
+@derive(Copy) priv struct Invoice { total_cents: u64 }
+
+priv fn invoice(order: kinetiq.Envelope<Order>, invoices: kinetiq.Engine<Invoice>) -> kinetiq.Outcome
+    needs { kinetiq.Hooks } {
+    let event = kinetiq.Envelope {
+        event_id: "invoice-${order.event_id}",
+        key: kinetiq.EventKey { name: "invoices.issued", version: 1 },
+        timestamp_ms: order.timestamp_ms, causation_id: .Some(order.event_id.clone()),
+        payload: Invoice { total_cents: order.payload.units * order.payload.cents_each }
+    }
+    // One downstream subscription. A Full receipt guarantees it took no copy.
+    let receipt = invoices.try_publish(event)
+    match receipt.targets[0].status {
+        .Accepted => .Success
+        .Full => .Retryable("invoice backlog")
+        _ => .Permanent("invoice binding unavailable")
+    }
+}
+
+pub fn main() fails { kinetiq.TopologyError, kinetiq.ConfigError, std.sys.IoError } {
+    provide { std.tasks.PoolTasks, std.sys.SystemStdio, kinetiq.Noop } {
+        let placed = kinetiq.EventKey { name: "orders.placed", version: 1 }
+        let groups: Vec<Vec<kinetiq.Subscription>> = [
+            [kinetiq.Subscription { id: "price", key: placed.clone(), concurrency: 2, capacity: 4 }],
+            [kinetiq.Subscription { id: "audit", key: kinetiq.EventKey { name: "invoices.issued", version: 1 }, capacity: 4 }]
+        ]
+        kinetiq.validate_topology(groups)?
+        let orders = kinetiq.open<Order>(groups[0], kinetiq.Limits { pending: 4 })?
+        defer kinetiq.release(move orders)
+        let invoices = kinetiq.open<Invoice>(groups[1], kinetiq.Limits { pending: 4 })?
+        defer kinetiq.release(move invoices)
+        assert invoices.start() == .Started && orders.start() == .Started
+        let total = std.sync.Atomic.new<u64>(0)
+        scope {
+            let downstream = fork {
+                kinetiq.serve(invoices) { event, _id, _attempt =>
+                    assert event.causation_id.is_some()
+                    let _ = total.fetch_add(event.payload.total_cents, .Relaxed)
+                    kinetiq.Outcome.Success
+                }
+            }
+            let upstream = fork {
+                kinetiq.serve(orders) { event, _id, _attempt => invoice(event, invoices) }
+            }
+            for units in 1..=4 {
+                let receipt = orders.try_publish(kinetiq.Envelope {
+                    event_id: "order-$units", key: placed.clone(), timestamp_ms: 1700000000000,
+                    payload: Order { units, cents_each: 250 }
+                })
+                assert receipt.status == .Accepted
+            }
+            // Keep the invoice engine open until every producer has joined.
+            let _ = orders.stop()
+            let priced = std.tasks.Task.join_ok(move upstream)
+            let _ = invoices.stop()
+            let audited = std.tasks.Task.join_ok(move downstream)
+            assert priced.completed == 4 && priced.not_drained == 0
+            assert audited.completed == 4 && audited.not_drained == 0
+        }
+        let cents = total.load(.Relaxed)
+        assert cents == 2500
+        std.sys.Stdio.write_out("4 orders, 4 invoices, $cents cents\n")?
+    }
+}

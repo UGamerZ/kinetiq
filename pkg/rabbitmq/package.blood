@@ -1,0 +1,15 @@
+Package {
+    name: "kinetiq_rabbitmq"
+    version: "0.1.0"
+    caps: [.Clock, .Fs, .Net, .Random]
+    test_caps: [.Env]
+    deps: [
+        Dep { name: "kinetiq" }
+        Dep {
+            name: "amqp"
+            source: .Git { url: "https://github.com/infinitytmbots/amqp.blood", rev: "bc7b6aa00649a130ac9950269734cf713ec6d738" }
+            caps: [.Clock, .Fs, .Net, .Random]
+        }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+    ]
+}

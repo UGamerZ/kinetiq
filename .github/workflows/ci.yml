@@ -1,0 +1,59 @@
+name: Core
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_TOOLCHAIN_AUTO: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Blood 0.0.28
+        run: |
+          uname -sm
+          clang --version
+          scripts/install-blood.sh
+          echo "$HOME/.local/kinetiq-blood" >> "$GITHUB_PATH"
+      - name: Check workspace and build examples
+        run: scripts/check.sh
+      - name: Test native and deterministic behavior
+        run: scripts/test.sh
+      - name: Run the native suite with release optimizations
+        run: blood --frozen test --release --engine native --timeout 60
+      - name: Verify a separate consumer
+        run: |
+          scripts/external.sh
+          scripts/external.sh --git
+      - name: Test the tagged package
+        if: github.ref == 'refs/tags/v0.1.0'
+        run: scripts/external.sh --tag
+      - name: Exercise benchmark harness
+        run: scripts/bench.sh --smoke
+      - name: Check live queues, FIFO sequences and latency histograms
+        run: scripts/sustained.sh --smoke
+      - name: Check live allocations after repeated shutdown
+        if: runner.os == 'Linux'
+        run: scripts/stress.sh
+      - name: Exhaustive bounded admission model
+        working-directory: model
+        run: |
+          blood pkg fetch
+          blood --frozen check
+          blood --frozen lint
+          blood --frozen test --engine vm
+          blood --frozen test --engine native

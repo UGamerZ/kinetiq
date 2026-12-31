@@ -1,0 +1,68 @@
+namespace rabbitmq_demo
+
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+priv struct Order { amount: u64 }
+
+priv fn orders() -> kinetiq_rabbitmq.Subscription {
+    kinetiq_rabbitmq.Subscription {
+        id: "billing", route: kinetiq_rabbitmq.Route { key: kinetiq.EventKey { name: "orders.created", version: 1 } },
+    }
+}
+
+priv fn bill(event: kinetiq.Envelope<Order>, subscription: str, attempt: u64) -> kinetiq.Outcome needs { std.sys.Stdio } {
+    if (try std.sys.Stdio.write_out("handling ${event.event_id} for $subscription, attempt $attempt\n")).is_err() { return .Cancelled }
+    if event.payload.amount == 42 { .Success } else { .Permanent("invalid amount") }
+}
+
+priv fn consume(config: amqp.Config, s: kinetiq_rabbitmq.Subscription, mode: str) -> u8
+    needs { amqp.Io, std.sys.Stdio } fails { amqp.Error, std.sys.IoError } {
+    let count: u64 = 0
+    let result = kinetiq_rabbitmq.receive<Order>(config, s, 5000) { event, id, attempt =>
+        count += 1
+        let outcome = bill(event, id, attempt)
+        // Fault tests hold the first delivery before acknowledgement.
+        if count == 1 && mode == "hold" { std.sys.Clock.sleep(std.time.seconds(60)) }
+        if count == 1 && mode == "reconnect" { std.sys.Clock.sleep(std.time.seconds(5)) }
+        outcome
+    }?
+    let .Some(r) = result else { return 2 }
+    std.sys.Stdio.write_out("generation=${r.generation} redelivered=${r.redelivered} ${r.disposition}\n")?
+    if r.disposition == .Acked { 0 } else { 1 }
+}
+
+pub fn main() -> u8 fails { amqp.Error, std.sys.IoError } {
+    provide { std.sys.Host, tls.Disabled } {
+        let config = amqp.Config.from_url(std.sys.Env.var("KINETIQ_AMQP_URL") ?? "amqp://127.0.0.1:35691")?
+        if config.host != "127.0.0.1" || config.tls { fail amqp.Error.Config("demo only supports loopback") }
+        let mode = std.os.args().get(0) ?? "publish"
+        let event_id = std.os.args().get(1) ?? "order-42"
+        let s = orders()
+        if mode == "consume" || mode == "hold" || mode == "reconnect" { return consume(config, s, mode)? }
+        if mode == "bench" { return measure(config)? }
+        if mode != "publish" && mode != "timeout" { return 2 }
+        if mode == "timeout" { config.timeout_ms = 800 }
+        let conn = amqp.Connection.connect_with(config)?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        s.declare(ch)?
+        let event = kinetiq.Envelope {
+            event_id: event_id.clone(), key: s.route.key.clone(), timestamp_ms: std.sys.Clock.wall().ns.to_u64() / 1_000_000, payload: Order { amount: 42 },
+        }
+        if mode == "timeout" {
+            let window = kinetiq_rabbitmq.open(conn, s.route)?
+            if (try std.sys.Stdio.write_out("window open\n")).is_err() {
+                window.close()
+                return 2
+            }
+            std.sys.Clock.sleep(std.time.seconds(2))
+            let result = kinetiq_rabbitmq.send(move window, [event])?
+            std.sys.Stdio.write_out("timed publish: ${result[0]}\n")?
+            return if result[0] == .Unknown { 0 } else { 1 }
+        }
+        let receipt = kinetiq_rabbitmq.publish(conn, s.route, event)?
+        std.sys.Stdio.write_out("published: $receipt\n")?
+        if receipt == .Confirmed { 0 } else { 1 }
+    }
+}

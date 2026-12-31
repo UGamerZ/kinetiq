@@ -1,0 +1,53 @@
+namespace kinetiq
+
+/// Wire confirmation and consumer settlement are independent of local admission.
+@derive(Copy, Eq, Show)
+pub enum Settlement { Ack, Reject, LeaveUnacked }
+
+@derive(Copy, Eq, Show)
+pub struct Evidence { pub generation: u64, pub tag: u64, pub redelivered: bool }
+
+pub struct Delivery<T> {
+    pub envelope: Envelope<T>
+    pub subscription_id: str
+    pub attempt: u64
+    pub evidence: Option<Evidence> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum TransportError { Unavailable, Malformed, Oversized, UnsupportedSchema, StaleGeneration }
+
+@derive(Copy, Eq, Show)
+pub struct Capabilities {
+    pub volatile: bool
+    pub confirms: bool
+    pub manual_ack: bool
+}
+
+pub fn local_capabilities() -> Capabilities {
+    Capabilities { volatile: true, confirms: false, manual_ack: false }
+}
+
+/// Call only after local retries have finished. Never transfer a tag across generations.
+pub fn settlement(proof: Evidence, generation: u64, outcome: Outcome) -> Settlement fails { TransportError } {
+    if proof.generation != generation { fail .StaleGeneration }
+    match outcome {
+        .Success => .Ack
+        .Cancelled => .LeaveUnacked
+        .Permanent(_) | .Retryable(_) => .Reject
+    }
+}
+
+pub fn dispatch<T>(delivery: Delivery<T>, expected: EventKey,
+    handler: (Envelope<T>, str, u64) -> Outcome from { handler }) -> Outcome fails { TransportError } {
+    if delivery.envelope.key != expected { fail .UnsupportedSchema }
+    if delivery.attempt == 0 || delivery.envelope.event_id.is_empty() { fail .Malformed }
+    handler(delivery.envelope, delivery.subscription_id, delivery.attempt).clone()
+}
+
+pub shareable service IdSource { fn next() -> str }
+
+pub fn stamp<T>(key: EventKey, move payload: T) -> Envelope<T> needs { IdSource, std.sys.Clock } {
+    let now = std.sys.Clock.wall().ns
+    Envelope { event_id: IdSource.next(), key: key.clone(), timestamp_ms: (now / 1000000).to_u64(), payload }
+}

@@ -1,0 +1,76 @@
+# Kinetiq
+
+**v0.1.0 · experimental local candidate for Blood 0.0.28 · release checks pending**
+
+Kinetiq routes typed events to bounded subscriptions. Applications choose how to handle a full queue, what to retry and when to stop. A receipt records which queues accepted each publication. A shutdown report accounts for the deliveries after processing.
+
+Core works offline without a broker, HTTP server or database. The optional [RabbitMQ adapter](docs/rabbitmq.md) passed [nine loopback checks](docs/adr/0004-rabbitmq-gate.md) on Linux. Blood is pre-alpha. Use trusted test data and read [SECURITY.md](SECURITY.md) before experimenting.
+
+## Run the examples
+
+On Linux x86-64 with Clang 16+ or macOS 15+ on Apple silicon with Xcode command line tools, run from the repository root. See [installation and cloud setup](docs/packaging.md) for CPU requirements and the Debian cloud image.
+
+```sh
+scripts/install-blood.sh
+. scripts/activate.sh
+blood --frozen run hello_events.main
+blood --frozen run telemetry_pipeline.main
+blood --frozen run order_pipeline.main
+```
+
+* [Hello events](examples/hello_events/main.blood) publishes one order to billing and notifications. Expect `orders.created: 2 deliveries completed`.
+* [Telemetry](examples/telemetry_pipeline/main.blood) deliberately saturates two queues, retries a transient error and records a permanent one. Expect `accepted=5 rejected=3 completed=4 retries=1 failed=1`. Counts are per delivery.
+* [Order pipeline](examples/order_pipeline/main.blood) runs two typed engines concurrently. The upstream workers publish invoices and join before invoice intake closes. Expect `4 orders, 4 invoices, 2500 cents`.
+* [RabbitMQ](examples/rabbitmq_demo/main.blood) runs via `scripts/broker.sh` on Linux with local Docker. This command starts and removes an isolated loopback broker, tests two processes and injects connection failures. No shared account is required.
+
+For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/external.sh --git` to verify a separate consumer locked to the local Git commit. The [copyable local dependency recipe](docs/packaging.md) uses a workspace member called `kinetiq` with `caps: []`. A public release tag is pending owner approval.
+
+## A first binding
+
+This is the main flow from Hello events. `key`, `Order`, `bill` and `notify` belong to the application. Supply `std.tasks.PoolTasks` and a `kinetiq.Hooks` layer in the composition root. See the [full runnable example](examples/hello_events/main.blood) for effects and cleanup.
+
+```blood
+let app = kinetiq.open<Order>([
+    kinetiq.Subscription { id: "billing", key: key.clone() },
+    kinetiq.Subscription { id: "notifications", key: key.clone(), concurrency: 2 }
+], kinetiq.Limits {})?
+defer kinetiq.release(move app)
+assert app.start() == .Started
+let receipt = app.try_publish(event)
+assert receipt.status == .Accepted
+let _ = app.stop()
+let report = kinetiq.serve(app) { order, id, _attempt =>
+    match id {
+        "billing" => bill(order.payload)
+        "notifications" => notify(order.event_id)
+        _ => kinetiq.Outcome.Permanent("unbound subscription")
+    }
+}
+assert report.completed == 2
+```
+
+The example fills a finite batch before draining. In a streaming application, fork `serve` in a scope, publish, stop and join. The [quickstart](docs/quickstart.md) covers both forms. Always inspect receipts in applications that can overload.
+
+## Delivery guarantees
+
+- Publication never waits for space. Each matching subscription has its own FIFO. Its workers compete for the same items. Queue capacity and shared pending limits count deliveries, without a byte bound.
+- Fan-out can partially succeed. Retry only rejected targets with the original envelope. Successful admission leaves a volatile copy in process memory. A crash can lose accepted work.
+- Attempts start at one. Retry keeps the worker slot and event ID. Completion can reorder with multiple workers. Make external effects idempotent.
+- Stop closes admission. Workers drain until the cooperative deadline, then account for cancellations. Uninterruptible code can delay shutdown. Cancellation leaves the external effect uncertain.
+- Broker confirmation, consumer settlement and business completion are distinct. No exactly-once or unconditional durable dead-letter guarantee.
+
+## Performance
+
+The [serial comparison](docs/sustained.md) measures complete deliveries through shutdown. On the test VM, ordinary Core reached 77.7%, 97.4% and 84.7% of raw channel median rates for 64 B, 1 KiB and 16 KiB respectively. Individual trials varied and the previous candidate was faster at the two larger sizes. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
+
+## Development
+
+```sh
+scripts/check.sh
+scripts/test.sh
+scripts/external.sh
+scripts/bench.sh --smoke
+scripts/sustained.sh --smoke
+```
+
+[Architecture](docs/architecture.md) · [API](docs/api.md) · [Semantics](docs/semantics.md) · [Transport contract](docs/transport-contract.md) · [Sustained measurements](docs/sustained.md) · [Burst benchmarks](docs/benchmarks.md) · [Memory stress](docs/stress.md) · [Platform matrix](docs/compatibility.md) · [Release notes](docs/release-notes.md) · [Contributing](CONTRIBUTING.md) · [MIT license proposal](LICENSE)

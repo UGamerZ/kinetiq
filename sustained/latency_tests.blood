@@ -1,0 +1,27 @@
+namespace sustained
+
+test "histogram buckets partition all integer nanoseconds with bounded error" {
+    let h = histogram()
+    assert h.bins.len() == 14592
+    assert upper(h.bins.len() - 1) == std.u64.MAX
+    for i in 0..h.bins.len() {
+        let high = upper(i)
+        let low = if i == 0 { 0 } else { upper(i - 1) + 1 }
+        if i < 512 { assert low == i && high == i }
+        assert high >= low && high - low <= low / 256
+        assert bucket(high) == i && bucket(low) == i
+        record(h, low)
+        record(h, high)
+        assert h.bins[i].load(.Relaxed) == 2
+    }
+}
+
+test "nearest rank reports the upper bound and keeps the last outlier" {
+    let h = histogram()
+    for i in 1..=1000 { record(h, i) }
+    assert stats(h, 1000) == "500,951,991,999"
+    record(h, std.u64.MAX)
+    assert percentile(h, 1001, 500) == 501
+    assert percentile(h, 1001, 999) == 1001
+    assert percentile(h, 1001, 1000) == std.u64.MAX
+}

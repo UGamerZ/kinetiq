@@ -1,0 +1,7 @@
+namespace negative
+
+pub fn invalid() fails { kinetiq.ConfigError } {
+    let q = kinetiq.Subscription { id: "a", key: kinetiq.EventKey { name: "a.b", version: 1 } }
+    let app = kinetiq.open<u64>([q], kinetiq.Limits {})?
+    let _ = app.start()
+}

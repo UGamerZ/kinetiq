@@ -1,0 +1,6 @@
+Package {
+    name: "sustained"
+    entry: "sustained.main"
+    caps: [.Clock, .Scheduler, .Stdio, .Env]
+    deps: [Dep { name: "kinetiq", caps: [] }]
+}

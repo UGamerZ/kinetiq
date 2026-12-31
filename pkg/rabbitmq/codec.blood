@@ -1,0 +1,42 @@
+namespace kinetiq_rabbitmq
+
+/// The payload's own schema should also refuse unknown fields.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Wire<T> {
+    wire_version: u64,
+    event_id: str,
+    event_key: str,
+    schema_version: u64,
+    timestamp_ms: u64,
+    correlation_id: Option<str>,
+    causation_id: Option<str>,
+    payload: T,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Invalid { Size, Json, Schema, Metadata }
+
+pub fn encode<T: std.Json + std.Clone>(route: Route, e: kinetiq.Envelope<T>) -> str fails { Invalid } {
+    if !route.valid() || e.key.name != route.key.name || e.key.version != route.key.version { fail .Schema }
+    if e.event_id.is_empty() || e.event_id.len() > 255 { fail .Metadata }
+    let body = std.json.encode(Wire {
+        wire_version: 1, event_id: e.event_id.clone(), event_key: e.key.name.clone(),
+        schema_version: e.key.version, timestamp_ms: e.timestamp_ms,
+        correlation_id: e.correlation_id.clone(), causation_id: e.causation_id.clone(), payload: e.payload.clone(),
+    })
+    if body.len() > route.max_bytes { fail .Size }
+    body
+}
+
+pub fn decode<T: std.Json>(route: Route, body: [u8]) -> kinetiq.Envelope<T> fails { Invalid } {
+    if !route.valid() { fail .Schema }
+    if body.len() > route.max_bytes { fail .Size }
+    let w = std.json.decode_bytes<Wire<T>>(body) catch { _ => fail .Json }
+    if w.wire_version != 1 || w.event_key != route.key.name || w.schema_version != route.key.version { fail .Schema }
+    if w.event_id.is_empty() || w.event_id.len() > 255 { fail .Metadata }
+    kinetiq.Envelope {
+        event_id: move w.event_id, key: route.key.clone(), timestamp_ms: w.timestamp_ms,
+        correlation_id: move w.correlation_id, causation_id: move w.causation_id, payload: move w.payload,
+    }
+}

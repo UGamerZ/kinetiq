@@ -1,0 +1,6 @@
+namespace benchmarks
+
+test "latency nearest rank without dropping outliers" {
+    let ns: Vec<u64> = [i for i in 1..=100]
+    assert quantiles(mut ns) == "50,95,99"
+}

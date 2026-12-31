@@ -1,0 +1,6 @@
+Package {
+    name: "stress"
+    entry: "stress.main"
+    caps: [.Env, .Scheduler, .Stdio]
+    deps: [Dep { name: "kinetiq", caps: [] }]
+}

@@ -1,0 +1,12 @@
+# v0.1.0 checkpoints
+- [x] A / M0 — pin Blood, verify SP-01..06 and diagnostic fixtures before API freeze.
+- [x] B / M1 ← M0 — typed routing FR-01/02/04, T01/02/05/10.
+- [x] B / M2 ← M1 — bounded execution and lifecycle FR-03/05/08, T03/04/08/09/11/13/15.
+- [x] B / M3 ← M2 — retry, sink, hooks and metrics FR-06/07/09/10, T06/07/12.
+- [x] C / M4 ← M3 — transport and test support FR-11/12, external import T14.
+- [x] C / M5 local — examples, streaming and burst comparisons, docs, CI configuration and fresh native repeats.
+- [ ] C / release matrix — run hosted CI including Apple silicon and validate Git installation on the reviewed revision.
+- [x] D / M6 ← M4 — SP-07 and T16, ship adapter only if all nine broker scenarios pass.
+- [ ] E — complete release acceptance with the hosted matrix, actual tag import, license decision and owner sign-off.
+
+These checkpoints track local implementation and review. Hosted target execution, actual Git/tag import and publication are still pending. See [release acceptance](release-notes.md).

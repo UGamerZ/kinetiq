@@ -1,0 +1,56 @@
+namespace telemetry_pipeline
+
+@derive(Copy) priv struct Sample { reading: u64 }
+@derive(Copy) priv enum WriteError { Busy, Invalid }
+
+priv shareable service Archive {
+    fn save(sample: Sample, attempt: u64) fails { WriteError }
+}
+
+priv layer Demonstration: Archive {
+    fn save(sample: Sample, attempt: u64) fails { WriteError } {
+        if sample.reading == 1 && attempt == 1 { fail .Busy }
+        if sample.reading > 2 { fail .Invalid }
+    }
+}
+
+priv fn handle(event: kinetiq.Envelope<Sample>, id: str, attempt: u64) -> kinetiq.Outcome needs { Archive } {
+    if id == "archive" {
+        try { Archive.save(event.payload, attempt)? } catch {
+            WriteError.Busy => return kinetiq.Outcome.Retryable("busy")
+            WriteError.Invalid => return kinetiq.Outcome.Permanent("out of range")
+        }
+    }
+    kinetiq.Outcome.Success
+}
+
+pub fn main() fails { kinetiq.ConfigError, std.sys.IoError } {
+    provide { std.tasks.PoolTasks, std.sys.SystemStdio, std.sys.Clock.Live, Demonstration, kinetiq_diagnostics.Buffered } {
+        let key = kinetiq.EventKey { name: "sensor.sample", version: 1 }
+        let app = kinetiq.open<Sample>([
+            kinetiq.Subscription { id: "archive", key: key.clone(), capacity: 3,
+                retry: kinetiq.RetryPolicy { initial_ms: 2 } },
+            kinetiq.Subscription { id: "alerts", key: key.clone(), capacity: 2, concurrency: 2 }
+        ], kinetiq.Limits {})?
+        defer kinetiq.release(move app)
+        assert app.start() == .Started
+        // Hold consumers until the burst ends to demonstrate deterministic overload.
+        for i in 1..=4 {
+            let receipt = app.try_publish(kinetiq.Envelope {
+                event_id: "sensor-$i", key: key.clone(), payload: Sample { reading: i },
+                timestamp_ms: (std.sys.Clock.wall().ns / 1000000).to_u64()
+            })
+            if i == 3 { assert receipt.status == .Partial }
+            if i == 4 { assert receipt.status == .Rejected }
+            std.sys.Stdio.eprintln("sensor-$i $receipt")
+        }
+        assert app.stop()
+        let r = kinetiq.serve(app, handle)
+        let log = kinetiq_diagnostics.Buffer.drain()
+        assert r.accepted == 5 && r.rejected == 3 && r.retries == 1
+        assert r.completed == 4 && r.failed == 1 && r.not_drained == 0
+        assert log.failures.len() == 1 && log.failures[0].event_id == "sensor-3"
+        for line in log.lines { std.sys.Stdio.eprintln(line) }
+        std.sys.Stdio.write_out("accepted=${r.accepted} rejected=${r.rejected} completed=${r.completed} retries=${r.retries} failed=${r.failed}\n")?
+    }
+}

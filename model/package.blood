@@ -1,0 +1,6 @@
+Package {
+    name: "admission"
+    toolchain: "0.0.28"
+    caps: []
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

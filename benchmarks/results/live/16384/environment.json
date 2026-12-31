@@ -1,0 +1,41 @@
+{
+  "started_utc": "2026-12-31T18:11:10.406170+00:00",
+  "commit": null,
+  "source_sha256": {
+    "package.lock": "644e6e597701c663a344aedffa6b193726a74d4217bd1ebd767ee48e0d4c3fbb",
+    "pkg/core/contracts.blood": "439170584944ad5ebd3232cc0deefa1d90c9d30f3dbf3ceb8b63cc56a105f26c",
+    "pkg/core/execution.blood": "258c2f91d1bc41f5270bea08d138cb383be9d7c70bbbcb2d44e4490770419d7f",
+    "pkg/core/local.blood": "0f24182cb83d99c41a2fa3e0626eabbdd1e8f4bf846575f42db9e91b1247de41",
+    "pkg/core/observer.blood": "86483e736ca78c06316e8b122a5cc813a4c7254313199c5568bcfe9262144cda",
+    "pkg/core/package.blood": "b28b4a3d309f36433d03d4f18a09a840fa1947e3c67265e5924735e6e5c62779",
+    "pkg/core/transport.blood": "fa78afc5db471a5167c11b26c76b7cd9b082735ae4edf626bf7bae88a5c993e0",
+    "scripts/sustained.sh": "ff1e58a048ccc24c306bff5300058c2019c0484af839d04d5a3641060e4ba81d",
+    "sustained/latency.blood": "ba5a717ed7bd686168071b718d932cad1a4be4a492248de3e6702ec3d0da25ec",
+    "sustained/main.blood": "e8edf76218a8652e4bcb65cf04609d224ff957567b6f0bca22bce00b97d7887d",
+    "sustained/measure.py": "9307bbca52354f5bc1beb2017655decf974b916e83b52c9ca53f2dbc815f0dd8",
+    "sustained/package.blood": "53467c41082ed0d0cb353a7a3a312f0438277f41d36dc957e5ea8f87e70c31c3"
+  },
+  "binary_sha256": "11f1029f0a842d48870224656fcc8e690feb526270ef18e94d46565f88a6b0d9",
+  "before_sha256": "b39531e47916735b79954ced60732922917180ad221f68d2c72b2d685e232817",
+  "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "logical_cpus": 5,
+  "affinity": [
+    1,
+    2
+  ],
+  "cpu_max": "400000 100000",
+  "blood": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+  "clang": "Debian clang version 19.1.7 (3+b1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /workspace/.blood/usr/lib/llvm-19/bin",
+  "blood_cpu": "default",
+  "blood_threads": "2",
+  "build": "blood --frozen build sustained.main --opt 3",
+  "warmup_ms": 5000,
+  "requested_ms": 20000,
+  "runs": 5,
+  "payload_bytes": [
+    16384
+  ],
+  "queue_capacity": 64,
+  "workers": 1
+}

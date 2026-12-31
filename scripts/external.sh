@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# T14. Build the public quickstart as a separate consumer with no repository store.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/kinetiq-import.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/app"
+cp "$root/examples/hello_events/main.blood" "$tmp/app/"
+
+case ${1:-} in
+    "")
+        cp -R "$root/pkg/core" "$tmp/core"
+        cd "$tmp"
+        echo 'Workspace { members: ["core", "app"], toolchain: "0.0.28" }' > workspace.blood
+        pin=''
+        source='.Path { path: "../core" }'
+        ;;
+    --git|--tag)
+        # In CI this exercises fetched-package enforcement on the actual commit.
+        rev=$(git -C "$root" rev-parse --verify HEAD)
+        ref="rev: \"$rev\""
+        if [[ $1 == --tag ]]; then
+            tagged=$(git -C "$root" rev-parse --verify 'refs/tags/v0.1.0^{commit}')
+            [[ "$tagged" == "$rev" ]] || { echo "v0.1.0 must point to HEAD" >&2; exit 1; }
+            ref='tag: "v0.1.0"'
+        fi
+        cd "$tmp/app"
+        # Scope Blood's checkout discovery to app/, even under a shared temp root.
+        git init --quiet
+        export BLOOD_PKG_CACHE="$tmp/cache"
+        pin='toolchain: "0.0.28"'
+        source=".Git { url: \"file://$root\", path: \"pkg/core\", $ref }"
+        ;;
+    *)
+        echo "usage: scripts/external.sh [--git|--tag]" >&2
+        exit 2
+        ;;
+esac
+
+cat > "$tmp/app/package.blood" <<MANIFEST
+Package {
+    name: "hello_events"
+    entry: "hello_events.main"
+    $pin
+    caps: [.Stdio, .Scheduler]
+    deps: [Dep { name: "kinetiq", source: $source, caps: [] }]
+}
+MANIFEST
+blood pkg lock
+test -s package.lock
+if [[ -n "$pin" ]]; then
+    grep -F "commit: \"$rev\"" package.lock
+    if [[ $1 == --tag ]]; then grep -F 'ref: "refs/tags/v0.1.0"' package.lock; fi
+fi
+blood --frozen check
+blood --frozen build hello_events.main -o "$tmp/hello"
+output=$("$tmp/hello")
+printf '%s\n' "$output"
+[[ "$output" == "orders.created: 2 deliveries completed" ]]
