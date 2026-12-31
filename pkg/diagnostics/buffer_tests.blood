@@ -1,0 +1,62 @@
+namespace kinetiq_diagnostics
+
+test "T07 T12 failure records and log lines have independent limits and drain resets both" {
+    provide { Buffered } {
+        let failure = kinetiq.Failure {
+            event_id: "first", subscription_id: "log", attempts: 3, reason: "failed"
+        }
+        let notice = kinetiq.Notice {
+            stage: .Failed, event_id: "secret", attempt: 3, subscription_id: "log",
+            key: kinetiq.EventKey { name: "orders.open", version: 2 }
+        }
+        for i in 0..64 {
+            failure.event_id = "record-$i"
+            assert kinetiq.Hooks.record(failure)
+        }
+        failure.event_id = "overflow"
+        assert !kinetiq.Hooks.record(failure)
+        for _ in 0..256 { assert kinetiq.Hooks.observe(notice) }
+        assert !kinetiq.Hooks.observe(notice)
+        let first = Buffer.drain()
+        assert first.lines.len() == 256 && first.failures.len() == 64
+        for i in 0..64 {
+            assert first.failures[i].event_id == "record-$i" && first.failures[i].attempts == 3
+            assert first.failures[i].subscription_id == "log" && first.failures[i].reason == "failed"
+        }
+        assert kinetiq.Hooks.record(failure) && kinetiq.Hooks.observe(notice)
+        let second = Buffer.drain()
+        assert second.lines.len() == 1 && !second.lines[0].contains("secret")
+        assert second.failures.len() == 1 && second.failures[0].event_id == "overflow"
+        assert first.failures[63].event_id == "record-63" && first.lines.len() == 256
+        let last = Buffer.drain()
+        assert last.lines.is_empty() && last.failures.is_empty()
+    }
+}
+
+test "T07 T12 saturated telemetry counts every loss without retrying a handler" {
+    provide { Buffered, std.tasks.PoolTasks } {
+        let key = kinetiq.EventKey { name: "inventory.checked", version: 1 }
+        let sub = kinetiq.Subscription { id: "multi", key: key.clone(), capacity: 100, concurrency: 4 }
+        let e = kinetiq.open<u64>([sub], kinetiq.Limits {})?
+        defer kinetiq.release(move e)
+        assert e.start() == .Started
+        for i in 0..100 {
+            let r = e.try_publish(kinetiq.Envelope {
+                key: key.clone(), event_id: "private-$i", timestamp_ms: i, payload: i
+            })
+            assert r.status == .Accepted
+        }
+        assert e.stop()
+        let report = kinetiq.serve(e) { _event, _id, _attempt => kinetiq.Outcome.Permanent("sensitive") }
+        assert report.accepted == 100 && report.failed == 100 && report.not_drained == 0
+        assert report.attempts == 100 && report.retries == 0
+        // One Enqueued, Started and Failed per copy plus one Shutdown.
+        assert report.observer_errors == 45 && report.sink_errors == 36
+        let m = e.metrics("multi") ?? kinetiq.Counters {}
+        assert m.failed == 100 && m.observer_errors == 45 && m.sink_errors == 36
+        let kept = Buffer.drain()
+        assert kept.lines.len() == 256 && kept.failures.len() == 64
+        for line in kept.lines { assert !line.contains("private-") && !line.contains("sensitive") }
+        for f in kept.failures { assert f.reason == "sensitive" && f.attempts == 1 }
+    }
+}

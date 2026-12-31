@@ -21,7 +21,7 @@ The first upstream run refused four tests while Clang was unavailable. With Clan
 
 ## T16 evidence
 
-The [hosted RabbitMQ run on 64cc3de](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed eight native Blood tests plus the process checks. The suite now includes a ninth native test that removes a dead-letter destination. All nine native tests and the process checks passed locally using `scripts/broker.sh` on Linux x86_64 with Blood 0.0.28, Docker 29.9.2 and RabbitMQ 4.4.2. The nine acceptance criteria below span both the native suite and the process checks.
+The [hosted RabbitMQ run on 64cc3de](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed eight native Blood tests plus the process checks. The [next hosted run](https://github.com/UGamerZ/kinetiq/actions/runs/53032391154) also checked removal of the dead-letter destination. The expanded suite adds [nine pure contracts and five broker scenarios](../../pkg/rabbitmq/boundary_tests.blood). All 23 native tests, 9 VM tests and the process checks passed locally using `scripts/broker.sh` on Linux x86_64 with Blood 0.0.28, Docker 29.9.2 and RabbitMQ 4.4.2. The nine acceptance criteria below span both the native suite and the process checks.
 
 | §6.4 | Local result | Evidence |
 |---|---|---|

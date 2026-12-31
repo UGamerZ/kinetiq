@@ -1,6 +1,6 @@
 # Kinetiq
 
-**v0.1.0 · experimental local candidate for Blood 0.0.28 · release checks pending**
+**v0.1.0 · experimental release candidate for Blood 0.0.28**
 
 Kinetiq routes typed events to bounded subscriptions. Applications choose how to handle a full queue, what to retry and when to stop. A receipt records which queues accepted each publication. A shutdown report accounts for the deliveries after processing.
 
@@ -76,4 +76,4 @@ scripts/sustained.sh --smoke
 scripts/check-recordings.sh
 ```
 
-[Architecture](docs/architecture.md) · [API](docs/api.md) · [Semantics](docs/semantics.md) · [Transport contract](docs/transport-contract.md) · [Sustained measurements](docs/sustained.md) · [Burst benchmarks](docs/benchmarks.md) · [Memory stress](docs/stress.md) · [Platform matrix](docs/compatibility.md) · [Release notes](docs/release-notes.md) · [Contributing](CONTRIBUTING.md) · [MIT license proposal](LICENSE)
+[Test coverage](docs/testing.md) · [Architecture](docs/architecture.md) · [API](docs/api.md) · [Semantics](docs/semantics.md) · [Transport contract](docs/transport-contract.md) · [Sustained measurements](docs/sustained.md) · [Burst benchmarks](docs/benchmarks.md) · [Memory stress](docs/stress.md) · [Platform matrix](docs/compatibility.md) · [Release notes](docs/release-notes.md) · [Contributing](CONTRIBUTING.md) · [MIT license proposal](LICENSE)

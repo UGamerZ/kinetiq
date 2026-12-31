@@ -3,11 +3,11 @@
 | Target | Status for this local candidate |
 |---|---|
 | Debian 13 Linux x86-64 | Passed Core, examples, standalone workspace and local Git imports, stress, measurements and live RabbitMQ |
-| macOS 15 Apple silicon | Hosted suite passed through the consumer stage at `64cc3de`, model setup failed |
+| macOS 15 Apple silicon | Passed the required native, VM, release, examples, model and Git checks in hosted CI |
 | Linux arm64 | Best effort, installer recognizes it, not run |
 | Windows and WebAssembly | Outside the supported runtime matrix |
-| Hosted CI | [Core](https://github.com/UGamerZ/kinetiq/actions/runs/53030098420) failed at model setup on both platforms. [RabbitMQ](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed |
-| GitHub HTTPS and release tag consumer | HTTPS passed at `64cc3de`, tag unavailable |
+| Hosted CI | [Core](https://github.com/UGamerZ/kinetiq/actions/runs/53032391147) and [RabbitMQ](https://github.com/UGamerZ/kinetiq/actions/runs/53032391154) passed at `feb5287` |
+| GitHub HTTPS and release tag consumer | HTTPS and a second cold-cache fetch passed on both platforms at `feb5287`, tag unavailable |
 | RabbitMQ 4.4.2, one private Docker node | Local Linux acceptance passed |
 | Remote TLS, failover cluster, trusted durability across broker restarts | Not verified |
 

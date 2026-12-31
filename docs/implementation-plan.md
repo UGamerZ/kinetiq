@@ -6,8 +6,8 @@
 - [x] C / M4 ← M3 — transport and test support FR-11/12, external import T14.
 - [x] C / M5 local — examples, streaming and burst comparisons, docs, CI configuration and fresh native repeats.
 - [x] C / local package — build a standalone Git dependency from a fresh shallow clone and verify the resolved commit and grants.
-- [ ] C / release matrix — run hosted CI including Apple silicon and validate upstream HTTPS installation on the reviewed revision.
+- [x] C / release matrix — run hosted CI including Apple silicon and validate upstream HTTPS installation on the reviewed revision.
 - [x] D / M6 ← M4 — SP-07 and T16, ship adapter only if all nine broker scenarios pass.
 - [ ] E — complete release acceptance with the hosted matrix, actual tag import, license decision and owner sign-off.
 
-These checkpoints track local implementation and review. The first [Core run](https://github.com/UGamerZ/kinetiq/actions/runs/53030098420) passed the HTTPS consumer on both platforms but failed at cold model setup. [RabbitMQ](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed. A complete rerun is required after the model fix. See [release acceptance](release-notes.md).
+These checkpoints track local implementation and review. The first [Core run](https://github.com/UGamerZ/kinetiq/actions/runs/53030098420) passed the HTTPS consumer on both platforms but failed at cold model setup. [RabbitMQ](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed. The [rerun](https://github.com/UGamerZ/kinetiq/actions/runs/53032391147) passed on Linux x86-64 and macOS arm64 after the lock-preserving fetch fix. Repeat the matrix on every candidate change. See [release acceptance](release-notes.md).

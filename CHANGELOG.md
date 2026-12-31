@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — local candidate, unreleased
+## 0.1.0 — release candidate, unreleased
 
 - Added typed envelopes, stable versioned routes and immutable subscription settings.
 - Added bounded local queues, fail-fast per-subscription receipts and addressed publication.
@@ -19,6 +19,8 @@
 
 ### Acceptance checks
 
+- Compared 1,500 admission sequences with a reference FIFO model and added concurrent starts, stops, competing runners and nested publication under overload.
+- Added memory guards, focused fault injection, telemetry overflow tests and broker boundary cases including mixed confirms and partial routing.
 - Fixed cold installs of the admission model and verified Git dependency restore in a second empty cache.
 - Closed unmatched routes during shutdown and checked interruption of a scheduled retry from another task.
 - Tested RabbitMQ dead lettering with the destination missing. Checked the queue type, durability and outstanding messages on the broker.

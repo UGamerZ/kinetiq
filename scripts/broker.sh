@@ -49,8 +49,10 @@ if [[ ${1:-} == --bench ]]; then
     python3 "$root/scripts/broker-measure.py"
     exit 0
 fi
-blood --frozen test --engine native --timeout 60 pkg/rabbitmq/integration_tests.blood 2>&1 | tee tests.log
-grep -Eq 'executed=9 passed=9 failed=0 skipped=0 refused=0' tests.log
+blood --frozen test --engine vm --timeout 60 --tag pure pkg/rabbitmq 2>&1 | tee pure.log
+grep -Eq 'executed=9 passed=9 failed=0 skipped=0 refused=0' pure.log
+blood --frozen test --engine native --timeout 60 pkg/rabbitmq 2>&1 | tee tests.log
+grep -Eq 'executed=23 passed=23 failed=0 skipped=0 refused=0' tests.log
 
 # Check the actual queue type and durability on this image. The healthy retry
 # destination retains two failures. Recreating the missing DLQ recovers none.

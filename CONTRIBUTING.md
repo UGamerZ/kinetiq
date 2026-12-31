@@ -12,7 +12,7 @@ scripts/bench.sh --smoke
 scripts/sustained.sh --smoke
 ```
 
-For lifecycle changes, also run [native heap stress](docs/stress.md) on Linux and the [bounded admission model](model/README.md). The release workflow runs on manual dispatch and on a push of the framework tag. It invokes both Core and broker checks and validates the release materials. It cannot publish or issue a tag.
+See [test coverage](docs/testing.md) for the fault injection and guard runs. For lifecycle changes, also run [native heap stress](docs/stress.md) on Linux and the [bounded admission model](model/README.md). The release workflow runs on manual dispatch and on a push of the framework tag. It invokes both Core and broker checks and validates the release materials. It cannot publish or issue a tag.
 
 Keep Core free of unsafe code, FFI, network dependencies and ambient application state. Validate configuration before admitting events. Test each observable result, including overload, cancellation and secondary errors. Use fresh native runs for races. Provide both workload parameters and raw data for performance changes.
 

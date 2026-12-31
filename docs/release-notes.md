@@ -1,6 +1,6 @@
-# Kinetiq 0.1.0 local candidate
+# Kinetiq 0.1.0 release candidate
 
-This candidate includes Core and an optional RabbitMQ adapter. It has no release tag. The verified platform is Linux x86-64 with Blood 0.0.28. All three local examples, the independent consumer and the disposable broker demo run from the [README](../README.md).
+This candidate includes Core and an optional RabbitMQ adapter. It has no release tag. The [hosted matrix](compatibility.md) covers Linux x86-64 and macOS arm64 with Blood 0.0.28. All three local examples, the independent consumer and the disposable broker demo run from the [README](../README.md).
 
 ## Acceptance evidence
 
@@ -8,7 +8,7 @@ This candidate includes Core and an optional RabbitMQ adapter. It has no release
 |---|---|
 | A / M0 | [SP-01 through SP-06](spikes.md) passed. Blood 0.0.28 and Clang 19.1.7 installed and checked. |
 | B / M1–3 | FR-01–10 passed locally. See the test mapping below. |
-| C / M4–5 | FR-11–12, clean workspace and local Git consumers, all three local examples, release builds, stress, model and benchmark workloads passed locally. Hosted matrix and tag install pending. |
+| C / M4–5 | FR-11–12, clean workspace and local Git consumers, all three local examples, release builds, stress, model and benchmark workloads passed locally. Hosted matrix and upstream HTTPS passed at `feb5287`. Release tag install pending. |
 | D / M6 | [SP-07 and T16](adr/0004-rabbitmq-gate.md) passed all nine local criteria. |
 | E | **Open.** Owner sign-off and external release checks remain outstanding. |
 
@@ -32,10 +32,10 @@ This candidate includes Core and an optional RabbitMQ adapter. It has no release
 ### Linux results
 
 - `scripts/check.sh` passed check and lint with zero findings and built and executed all three local programs.
-- `scripts/test.sh` ran 7 pure VM tests, 37 native workspace tests, then 26 native integration tests at each of three thread settings (1, 2 and 4). Language probes ran 5 native and 1 VM tests, and packaging ran 1 native test and an executable. All selected tests passed with zero skipped or refused. Four negative programs were refused for the intended diagnostic classes. The fresh release-mode native workspace run also passed 37/37.
+- `scripts/test.sh` ran 20 pure VM tests, 63 native workspace tests, then 50 native test support cases at each of three thread settings (1, 2 and 4). Language probes ran 5 native and 1 VM tests, and packaging ran 1 native test and an executable. All selected tests passed with zero skipped or refused. Four negative programs were refused for the intended diagnostic classes. The fresh release-mode native workspace run also passed 63/63. Both native guard modes passed all 63 tests. See [test coverage and fault injection](testing.md).
 - [Model](../model/README.md) passed 4 VM and 4 native tests including two deliberately broken transitions. The two-route model explored 6,225 states across six capacity and budget combinations. [T11 stress](stress.md) ran three processes with 1,024 lifecycles each. The extended run completed 479,232 deliveries over another 29,952 lifecycles. Three independent heap profiles ended with zero retained tracked allocations.
-- `scripts/external.sh` built and ran a clean workspace consumer with only Clock and Scheduler granted to Core. `scripts/external.sh --git` fetched the committed package into a separate cache and passed. The local Git test also passed from a shallow clone. Upstream HTTPS passed on both hosted runners at `64cc3de`. The release tag remains pending.
-- `scripts/broker.sh` passed 9 fresh native tests and separate process checks on a disposable broker. The previous six-test suite also passed with an empty package cache. See [broker limits and measurements](rabbitmq.md).
+- `scripts/external.sh` built and ran a clean workspace consumer with only Clock and Scheduler granted to Core. `scripts/external.sh --git` fetched the committed package into a separate cache and passed. The local Git test also passed from a shallow clone. Upstream HTTPS passed on both hosted runners at `feb5287` including a second fetch from the lock into an empty cache. The release tag remains pending.
+- `scripts/broker.sh` passed 9 VM and 23 fresh native tests and separate process checks on a disposable broker. The previous six-test suite also passed with an empty package cache. See [broker limits and measurements](rabbitmq.md).
 - [Serial live measurements](sustained.md) include 75 processes covering raw Channel, two prior implementations and the two current APIs. Current ordinary Core achieved 77.7%, 97.4% and 84.7% of raw median throughput for 64 B, 1 KiB and 16 KiB. Two 64 B pairs and one 16 KiB pair fell below 70%. The 1 KiB and 16 KiB medians regressed relative to the previous candidate. See [ADR 0007](adr/0007-serial-qa.md).
 - A [separate eight-run 16 KiB comparison](adr/0008-allocator-sensitivity.md) measured **65.7% of Channel** under default settings and 74.0% under a process-local glibc experiment. The higher threshold improved throughput and worsened p99 latency. Kinetiq retains the host defaults. The 70% target is not consistently met.
 - [Serial finite bursts](benchmarks.md) include 360 fresh samples. Single-worker ratios were 93.5%, 83.3% and 104.7%. [Loopback RabbitMQ](rabbitmq.md) completed 500 measured round trips at a median of 179.48/s after transport validation changed. The prior run recorded 195.49/s.
@@ -63,7 +63,7 @@ The operational checks cover nonblocking admission, shared slot reservation, can
 
 - [ ] Accept the public API, project name and proposed MIT license.
 - [ ] Review the Linux evidence, performance limitations and RabbitMQ scope.
-- [ ] Run hosted Linux and Apple silicon jobs on a reviewed commit, including the fetched consumer.
+- [x] Run hosted Linux and Apple silicon jobs on a reviewed commit, including the fetched consumer.
 - [ ] Verify installation from the actual release tag before announcing distribution.
 
 No automated publication is configured. See [compatibility](compatibility.md) and [security](../SECURITY.md).
