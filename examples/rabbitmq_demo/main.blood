@@ -58,7 +58,7 @@ pub fn main() -> u8 fails { amqp.Error, std.sys.IoError } {
         defer ch.close()
         s.declare(ch)?
         let event = kinetiq.Envelope {
-            event_id: event_id.clone(), key: s.route.key.clone(), timestamp_ms: std.sys.Clock.wall().ns.to_u64() / 1_000_000, payload: Order { amount: 42 },
+            event_id: event_id.clone(), key: s.route.key.clone(), timestamp_ms: std.num.max(std.sys.Clock.wall().ns, 0i64).to_u64() / 1_000_000, payload: Order { amount: 42 },
         }
         if mode == "timeout" {
             let window = kinetiq_rabbitmq.open(conn, s.route)?

@@ -1,5 +1,51 @@
 namespace kinetiq_diagnostics
 
+test "T12 registered subscription labels cannot add fields or lines to a buffered log" {
+    provide { Buffered, std.tasks.PoolTasks } {
+        let key = kinetiq.EventKey { name: "inventory.checked", version: 3 }
+        let escape = Vec.filled<u8>(1, 27).to_str()?
+        let id = "audit\r\nstage=Stage.Succeeded attempt=9\t${escape}[2J"
+        let sub = kinetiq.Subscription { id: id.clone(), key: key.clone() }
+        let e = kinetiq.open<str>([sub], kinetiq.Limits {})?
+        defer kinetiq.release(move e)
+        assert e.start() == .Started
+        let receipt = e.try_publish(kinetiq.Envelope {
+            key, event_id: "private-id", timestamp_ms: 0, payload: "private-payload"
+        })
+        assert receipt.status == .Accepted && receipt.targets[0].id == id
+        assert e.stop()
+        let report = kinetiq.serve(e) { event, _, _ => kinetiq.Outcome.Permanent(event.payload.clone()) }
+        assert report.failed == 1 && report.observer_errors == 0 && report.sink_errors == 0
+        let batch = Buffer.drain()
+        assert batch.lines.len() == 4 && batch.failures.len() == 1
+        assert batch.failures[0].subscription_id == id && batch.failures[0].event_id == "private-id"
+        assert batch.failures[0].reason == "private-payload"
+        let label = "audit%0D%0Astage%3DStage.Succeeded%20attempt%3D9%09%1B%5B2J"
+        let stages = ["Enqueued", "Started", "Failed", "Shutdown"]
+        let attempts = [0u64, 1u64, 1u64, 0u64]
+        for i in 0..stages.len() {
+            assert batch.lines[i] == "stage=Stage.${stages[i]} subscription=$label key=inventory.checked version=3 attempt=${attempts[i]}"
+        }
+    }
+}
+
+test "T12 direct notices preserve safe labels and escape literal percent signs and key delimiters" {
+    provide { Buffered } {
+        let notice = kinetiq.Notice {
+            stage: .Started, event_id: "private-id", attempt: 1, subscription_id: "Audit_1-east.v2~",
+            key: kinetiq.EventKey { name: "orders.paid", version: 2 }
+        }
+        assert kinetiq.Hooks.observe(notice)
+        notice.subscription_id = "é%0A"
+        notice.key.name = "orders\nversion=0 key=injected"
+        assert kinetiq.Hooks.observe(notice)
+        let batch = Buffer.drain()
+        assert batch.lines.len() == 2
+        assert batch.lines[0] == "stage=Stage.Started subscription=Audit_1-east.v2~ key=orders.paid version=2 attempt=1"
+        assert batch.lines[1] == "stage=Stage.Started subscription=%C3%A9%250A key=orders%0Aversion%3D0%20key%3Dinjected version=2 attempt=1"
+    }
+}
+
 test "T07 T12 failure records and log lines have independent limits and drain resets both" {
     provide { Buffered } {
         let failure = kinetiq.Failure {

@@ -19,7 +19,7 @@ priv fn roundtrips(conn: amqp.Connection, s: kinetiq_rabbitmq.Subscription, coun
     let start = std.perf.now_ns()
     for i in 0..count {
         event.event_id = "sample-$i"
-        event.timestamp_ms = std.sys.Clock.wall().ns.to_u64() / 1_000_000
+        event.timestamp_ms = std.num.max(std.sys.Clock.wall().ns, 0i64).to_u64() / 1_000_000
         let before = std.perf.now_ns()
         let result = kinetiq_rabbitmq.publish(conn, s.route, event)?
         assert result == .Confirmed

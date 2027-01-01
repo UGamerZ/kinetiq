@@ -1,11 +1,56 @@
 #!/usr/bin/env bash
-# T11. Exercise a single long-lived process, then compare cold heap profiles.
+# T11. Run lifecycle and heap checks or record an extended RSS series.
 set -euo pipefail
+if (( $# )) && [[ $# != 2 || $1 != --extended || -z ${2-} ]]; then
+    echo "usage: scripts/stress.sh [--extended OUTPUT.csv]" >&2
+    exit 2
+fi
+if (( $# )); then
+    output=$2
+    if [[ $output != /* ]]; then output="$PWD/$output"; fi
+    if [[ -e $output || -L $output ]]; then
+        echo "Choose a new file for the RSS samples: $output" >&2
+        exit 1
+    fi
+fi
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/kinetiq-stress.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 export BLOOD_THREADS=4
 blood --frozen build stress.main -o "$tmp/stress"
+if (( $# )); then
+    python3 - "$tmp/stress" "$output" <<'PY'
+import csv
+import subprocess
+import sys
+
+binary, output = sys.argv[1:]
+cycles = 9984
+samples = range(128, cycles + 1, 128)
+completed = cycles * 16
+series = []
+for run in range(1, 4):
+    result = subprocess.run([binary, str(cycles), "rss"], check=True, stdout=subprocess.PIPE, text=True)
+    rows = result.stdout.splitlines()
+    if len(rows) != len(samples) + 1 or rows[-1] != f"completed {completed} deliveries":
+        sys.exit(f"Process {run} expected {len(samples)} RSS samples and {completed} completions")
+    values = []
+    for cycle, row in zip(samples, rows):
+        count, _, rss = row.partition(",")
+        if count != str(cycle) or not rss.isascii() or not rss.isdecimal() or int(rss) <= 0:
+            sys.exit(f"Process {run} expected cycle {cycle} and a positive RSS, got {row!r}")
+        values.append(int(rss))
+    series.append(values)
+    print(f"Process {run} completed {completed} deliveries in {cycles} cycles", flush=True)
+
+with open(output, "x", newline="") as stream:
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(["cycles", "rss_1_bytes", "rss_2_bytes", "rss_3_bytes"])
+    writer.writerows(zip(samples, *series))
+print(f"Recorded {len(samples) * len(series)} RSS samples and verified {completed * len(series)} deliveries")
+PY
+    exit 0
+fi
 for run in 1 2 3; do
     echo "process $run: cycles,rss_bytes"
     "$tmp/stress" 1024 rss > "$tmp/rss"

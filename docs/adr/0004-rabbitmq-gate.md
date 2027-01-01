@@ -35,7 +35,7 @@ The [hosted RabbitMQ run on 64cc3de](https://github.com/UGamerZ/kinetiq/actions/
 | 8 | Passed | Malformed JSON, excess bytes, unknown key, wire version, extra fields, schema version and mismatched message ID produce seven DLQ entries and zero handler calls. Assert the exact failure class with otherwise valid properties. |
 | 9 | Passed | The script stages a new workspace, verifies three locked dependencies, checks, lints, builds and runs against a new disposable broker. |
 
-The current [harness](../../scripts/broker.sh) requires 13 pure cases on the VM and 36 native cases, including those same 13, followed by separate process checks. The additional cases cover three publisher scenarios, four cancellation scenarios and six codec scenarios. Four of the codec cases are pure. The earlier runs document their own revisions only.
+The current [harness](../../scripts/broker.sh) requires 13 pure cases on the VM and 37 native cases, including those same 13, followed by separate process checks. The additional cases cover three publisher scenarios, four cancellation scenarios and six codec scenarios. Four of the codec cases are pure. The earlier runs document their own revisions only.
 
 ## Resolving a partial confirm window
 

@@ -49,6 +49,6 @@ pub fn dispatch<T>(delivery: Delivery<T>, expected: EventKey,
 pub shareable service IdSource { fn next() -> str }
 
 pub fn stamp<T>(key: EventKey, move payload: T) -> Envelope<T> needs { IdSource, std.sys.Clock } {
-    let now = std.sys.Clock.wall().ns
+    let now = std.num.max(std.sys.Clock.wall().ns, 0i64)
     Envelope { event_id: IdSource.next(), key: key.clone(), timestamp_ms: (now / 1000000).to_u64(), payload }
 }

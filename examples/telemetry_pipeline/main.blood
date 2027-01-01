@@ -38,7 +38,7 @@ pub fn main() fails { kinetiq.ConfigError, std.sys.IoError } {
         for i in 1..=4 {
             let receipt = app.try_publish(kinetiq.Envelope {
                 event_id: "sensor-$i", key: key.clone(), payload: Sample { reading: i },
-                timestamp_ms: (std.sys.Clock.wall().ns / 1000000).to_u64()
+                timestamp_ms: (std.num.max(std.sys.Clock.wall().ns, 0i64) / 1000000).to_u64()
             })
             if i == 3 { assert receipt.status == .Partial }
             if i == 4 { assert receipt.status == .Rejected }

@@ -20,6 +20,7 @@ cp -R sustained "$tmp/sustained"
 cd "$tmp"
 # First restore the files that changed after the serial measurements.
 git init --quiet
+git apply --include='pkg/core/*' "$root/benchmarks/results/rc30/restore.patch"
 git apply --include='pkg/core/*' "$root/benchmarks/results/acceptance/restore.patch"
 if [[ $version == prior ]]; then
     metadata="$root/benchmarks/results/acceptance/live/64/environment.json"

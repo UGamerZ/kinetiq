@@ -7,12 +7,17 @@ pub struct Batch {
 
 pub shareable service Buffer { fn drain() -> Batch }
 
-/// In-memory adapter. Only registered labels enter the text log. Applications
-/// own the drain cadence and perform output outside the event worker.
+/// Log labels use RFC 3986 component encoding. Split fields before decoding.
+/// Failure records keep their original values. Applications drain the buffer
+/// and perform output outside the event worker.
 pub layer Buffered: kinetiq.Hooks, Buffer {
     let storage: std.sync.Shared<std.sync.Mutex<Batch>> = std.sync.Shared.new_mutex(Batch {})
     fn observe(event: kinetiq.Notice) -> bool {
-        let line = "stage=${event.stage} subscription=${event.subscription_id} key=${event.key.name} version=${event.key.version} attempt=${event.attempt}"
+        let line = "stage=${event.stage} subscription="
+        std.enc.push_percent(mut line, event.subscription_id, .Component)
+        line.push(" key=")
+        std.enc.push_percent(mut line, event.key.name, .Component)
+        line.push(" version=${event.key.version} attempt=${event.attempt}")
         std.sync.Shared.with_mutex(storage) { mut batch =>
             if batch.lines.len() >= 256 { false } else {
                 batch.lines.push(line.clone())

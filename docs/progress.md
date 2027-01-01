@@ -3,7 +3,7 @@
 ```json
 {
   "candidate": "kinetiq 0.1.0",
-  "status": "Core and RabbitMQ release candidate verified on Blood 0.0.30. Owner deferred release, license adoption and tag.",
+  "status": "Local post-review checks passed. Refresh CI and measurements on the changed runtime. Owner deferred release, license adoption and tag.",
   "platform": "Debian 13 Linux x86_64",
   "toolchain": "Blood 0.0.30 #b47e811c, Clang 19.1.7",
   "completed_local": [
@@ -60,7 +60,10 @@
     "Verified real nonzero retry delays and per-route handler time lower and upper bounds",
     "Compared prior, aligned state, bounded return channel and their combination in 48 isolated native windows. Included independent lifetime tests and an allocation cutoff.",
     "Fixed broker cancellation and redelivery, disabled timeouts, partial confirm evidence, JSON surrogate validation and demo output escaping.",
-    "Updated the compiler and first-party packages after review of 44 Blood advisories. Retained the 0.0.28 results and restored historical inputs separately."
+    "Updated the compiler and first-party packages after review of 44 Blood advisories. Retained the 0.0.28 results and restored historical inputs separately.",
+    "Direct polling of timed attempts under one-thread saturation, cross-job isolation and the 64-worker limit",
+    "Prevent unsigned wraparound for pre-epoch readings and escape untrusted diagnostic labels",
+    "Validate broker and client limits, uncached per-case outcomes and required distribution files"
   ],
   "limitations": [
     "p99 increased at 64 B and 1 KiB versus Prior. Deferred destruction can hold up to four settled copies per engine while idle.",
@@ -129,21 +132,22 @@
   },
   "commands": {
     "scripts/check.sh": "zero lint findings, three local examples built and ran",
-    "scripts/test.sh": "20 VM, 72 native, 3 x 54 test support cases, 7 spike tests and 4 expected compiler refusals passed",
+    "scripts/test.sh": "20 VM, 79 native, 3 x 59 test support cases, 7 spike tests and 4 expected compiler refusals passed",
     "scripts/external.sh": "independent workspace consumer passed with Clock and Scheduler only for Core",
     "scripts/stress.sh": "3 x 1024 lifecycle cycles, 0 retained tracked allocations at exit in 3 heap profiles",
     "scripts/bench.sh --smoke": "24 cases passed",
     "scripts/sustained.sh --smoke": "9 current cases passed, 18 with historical builds",
-    "scripts/broker.sh": "13 pure VM, 36 native and process checks passed",
+    "scripts/broker.sh": "13 pure VM, 37 native and process checks passed",
     "scripts/broker.sh --bench": "Five clients, 100 round trips each. Median 171.05/s",
     "scripts/external.sh --git": "standalone Git dependency passed after declaring Clock and Scheduler in the Core and consumer manifests",
-    "scripts/test.sh --release": "72/72 passed",
+    "scripts/test.sh --release": "79/79 passed",
     "scripts/test.sh --model": "Empty cache, lock unchanged. 4 VM and 4 native passed including both expected counterexamples",
     "scripts/check-recordings.sh": "Verified latest 108 sustained, 360 burst, 400 repeat samples and 500 broker round trips along with previous recordings",
     "scripts/external.sh --git --github": "Passed on Linux x86-64, Linux arm64 and macOS arm64 including a second cold fetch with an unchanged lock",
-    "scripts/test.sh --guard": "72/72 passed in each of two modes",
-    "python3 scripts/mutation-tests.py": "19 unchanged controls passed and all 23 injected faults triggered the intended assertions",
-    "README.md": "Pinned candidate consumer and all three local examples checked"
+    "scripts/test.sh --guard": "79/79 passed in each of two modes",
+    "python3 scripts/mutation-tests.py": "21 unchanged controls passed and all 25 injected faults triggered the intended assertions",
+    "README.md": "Pinned candidate consumer and all three local examples checked",
+    "scripts/stress.sh --extended": "479232 verified deliveries, 234 RSS readings in three processes"
   }
 }
 ```

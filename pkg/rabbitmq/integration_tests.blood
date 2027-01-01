@@ -22,6 +22,15 @@ priv fn sample(s: Subscription, id: u64) -> kinetiq.Envelope<u64> {
     }
 }
 
+test "broker body limit fits the configured client before adapter validation" {
+    provide { std.sys.Host } {
+        let url = std.sys.Env.var("KINETIQ_AMQP_URL") ?? ""
+        let config = amqp.Config.from_url(url)?
+        let limit = std.num.parse_u64(std.sys.Env.var("KINETIQ_BROKER_MAX_BYTES") ?? "") ?? 0
+        assert limit > 0 && limit <= config.max_message_size
+    }
+}
+
 test "two routes, two competing consumers, bounded prefetch and confirm windows" {
     provide { std.sys.Host, tls.Disabled } {
         let conn = connect()?

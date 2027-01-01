@@ -25,6 +25,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Check release materials
+        run: scripts/check-materials.sh
       - name: Install Blood 0.0.30
         run: |
           case "${{ matrix.os }}:$(uname -sm)" in

@@ -249,3 +249,13 @@ test "stamping truncates wall time to whole milliseconds and uses the supplied I
         }
     }
 }
+
+test "stamping clamps pre-epoch clock readings without unsigned wraparound" {
+    for (ns, ms) in [(std.i64.MIN, 0u64), (-1000000i64, 0u64), (-1i64, 0u64),
+                     (0i64, 0u64), (999999i64, 0u64), (1000000i64, 1u64)] {
+        provide { FixedOrigin(ns, "event") } {
+            let event = kinetiq.stamp(key(), 0u64)
+            assert event.timestamp_ms == ms
+        }
+    }
+}

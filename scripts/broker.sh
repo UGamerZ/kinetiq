@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Keep the network dependency, grants and lock out of the Core workspace.
 set -euo pipefail
-export BLOOD_NO_VERDICT_CACHE=1
 root=$(cd "$(dirname "$0")/.." && pwd)
 stage=$(mktemp -d)
 container=
@@ -49,10 +48,16 @@ if [[ ${1:-} == --bench ]]; then
     python3 "$root/scripts/broker-measure.py"
     exit 0
 fi
-blood --frozen test --engine vm --timeout 60 --tag pure pkg/rabbitmq 2>&1 | tee pure.log
-grep -Eq 'executed=13 passed=13 failed=0 skipped=0 refused=0' pure.log
-blood --frozen test --engine native --timeout 60 pkg/rabbitmq 2>&1 | tee tests.log
-grep -Eq 'executed=36 passed=36 failed=0 skipped=0 refused=0' tests.log
+# Compare the effective broker ceiling with the client used by the tests.
+size=$(docker_local exec "$container" rabbitmqctl -q eval 'application:get_env(rabbit, max_message_size).')
+if [[ ! $size =~ ^\{ok,([0-9]+)\}$ ]]; then
+    echo "Unexpected RabbitMQ max_message_size: $size" >&2
+    exit 1
+fi
+export KINETIQ_BROKER_MAX_BYTES=${BASH_REMATCH[1]}
+echo "Broker max_message_size=$KINETIQ_BROKER_MAX_BYTES"
+python3 "$root/scripts/blood_suite.py" --count 13 --timeout 60 vm --tag pure pkg/rabbitmq
+python3 "$root/scripts/blood_suite.py" --count 37 --timeout 60 native pkg/rabbitmq
 
 # Check the actual queue type and durability on this image. The healthy retry
 # destination retains two failures. Recreating the missing DLQ recovers none.

@@ -9,12 +9,20 @@ priv struct Offers {
     known_taken: u64 = 0
 }
 
+@derive(Copy)
+priv struct Deadline {
+    job: u64
+    start: u64
+    limit: u64
+}
+
 // Separate publisher and worker writes on machines with 64 or 128 byte
 // cache lines. Alignment has no role in synchronization.
 @align(128)
 priv struct Progress {
     settled: u64 = 0
     metrics: Vec<Counters>
+    deadlines: Vec<Deadline>
 }
 
 @align(128)
@@ -93,7 +101,9 @@ pub fn open<T: std.Portable>(configs: Vec<Subscription>, limits: Limits) -> Engi
         starts.push(std.sync.Atomic.new<u64>(0))
     }
     let state = std.sync.Mutex.new(State { offers: Vec.filled(configs.len(), Offers {}) })
-    let progress = std.sync.Mutex.new(Progress { metrics: Vec.filled(configs.len(), Counters {}) })
+    let progress = std.sync.Mutex.new(Progress {
+        metrics: Vec.filled(configs.len(), Counters {}), deadlines: Vec.new<Deadline>()
+    })
     Engine {
         configs: configs.clone(), closed: std.sync.WaitFlag.new(), stop_time: std.sync.Atomic.new<u64>(std.u64.MAX),
         queues, takes, starts, limits, state, progress,
@@ -286,6 +296,6 @@ pub fn release<T: std.Portable>(move e: Engine<T>) {
     std.sync.WaitFlag.close(move closed)
     let s = std.sync.Mutex.into_inner(move state)
     let p = std.sync.Mutex.into_inner(move progress)
-    assert s.accepted == p.settled
+    assert s.accepted == p.settled && p.deadlines.len() == 0
     for q in move queues { std.sync.Channel.release(move q) }
 }
