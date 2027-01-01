@@ -85,6 +85,7 @@ test "validation checks the last capacity and concurrency before allocating queu
 }
 
 // The VM rejects any call to open because the success path creates channels.
+@tag("native_unit")
 test "open rejects an excessive final capacity without constructing an engine" {
     for size in [65537u64, std.u64.MAX] {
         let bad = route("audit")
@@ -238,6 +239,7 @@ priv layer FixedOrigin(wall_ns: i64, id: str): std.sys.Clock, kinetiq.IdSource {
 }
 
 // Clock is a native effect in Blood 0.0.28 even with a deterministic layer.
+@tag("native_unit")
 test "stamping truncates wall time to whole milliseconds and uses the supplied ID" {
     let key = schema("invoices.sent", 2)
     for (ns, ms) in [(1999999i64, 1u64), (2000000i64, 2u64), (std.i64.MAX, 9223372036854u64)] {
@@ -250,6 +252,7 @@ test "stamping truncates wall time to whole milliseconds and uses the supplied I
     }
 }
 
+@tag("native_unit")
 test "stamping clamps pre-epoch clock readings without unsigned wraparound" {
     for (ns, ms) in [(std.i64.MIN, 0u64), (-1000000i64, 0u64), (-1i64, 0u64),
                      (0i64, 0u64), (999999i64, 0u64), (1000000i64, 1u64)] {

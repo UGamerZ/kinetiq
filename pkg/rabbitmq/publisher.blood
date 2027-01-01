@@ -56,17 +56,9 @@ pub fn send<T: std.Json + std.Clone>(
     resolve_window(ch, events, bodies, tags, move statuses)
 }
 
-priv fn resolve_window<T>(ch: amqp.Channel, events: [kinetiq.Envelope<T>], bodies: Vec<str>,
-    tags: Vec<u64>, move statuses: Vec<kinetiq.Confirmation>) -> Vec<kinetiq.Confirmation> needs { amqp.Io } {
-    // Capture outstanding tags before draining Basic.Return. A newer ACK
-    // cannot be trusted until its preceding mandatory return has been read.
-    let nacks: Option<Vec<u64>> = match move (try ch.wait_for_confirms()) {
-        .Ok(_) => .Some([]),
-        .Err(.Nacked(refused)) => .Some(refused),
-        .Err(_) => .None,
-    }
-    let pending = if nacks.is_none() { ch.unconfirmed() } else { [] }
-    let .Ok(returns) = move (try ch.take_returns()) else { return statuses }
+// Keep every attributable return. Only an unambiguous batch permits further confirms.
+priv fn apply_returns<T>(events: [kinetiq.Envelope<T>], bodies: [str], returns: [amqp.Return],
+    mut statuses: Vec<kinetiq.Confirmation>) -> bool {
     let ambiguous = false
     for back in returns {
         // A send timeout can leave a message on the wire without giving
@@ -81,8 +73,21 @@ priv fn resolve_window<T>(ch: amqp.Channel, events: [kinetiq.Envelope<T>], bodie
         }
         statuses[i] = .Unroutable
     }
-    // Keep every attributable return, even if an earlier one was malformed.
-    if ambiguous { return statuses }
+    !ambiguous
+}
+
+priv fn resolve_window<T>(ch: amqp.Channel, events: [kinetiq.Envelope<T>], bodies: Vec<str>,
+    tags: Vec<u64>, move statuses: Vec<kinetiq.Confirmation>) -> Vec<kinetiq.Confirmation> needs { amqp.Io } {
+    // Capture outstanding tags before draining Basic.Return. A newer ACK
+    // cannot be trusted until its preceding mandatory return has been read.
+    let nacks: Option<Vec<u64>> = match move (try ch.wait_for_confirms()) {
+        .Ok(_) => .Some([]),
+        .Err(.Nacked(refused)) => .Some(refused),
+        .Err(_) => .None,
+    }
+    let pending = if nacks.is_none() { ch.unconfirmed() } else { [] }
+    let .Ok(returns) = move (try ch.take_returns()) else { return statuses }
+    if !apply_returns(events, bodies, returns, mut statuses) { return statuses }
     for i in 0..tags.len() {
         if statuses[i] == .Unroutable || pending.contains(tags[i]) { continue }
         if nacks is .Some(refused) {

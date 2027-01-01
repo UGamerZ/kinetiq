@@ -1,0 +1,86 @@
+namespace kinetiq_rabbitmq
+
+priv fn sample_delivery(s: Subscription) -> amqp.Delivery fails { Invalid } {
+    let event = sample(s, 42)
+    let body = encode(s.route, event)?
+    amqp.Delivery {
+        consumer_tag: "consumer", delivery_tag: 1, redelivered: false,
+        exchange: s.route.exchange(), routing_key: s.route.key.name.clone(),
+        properties: amqp.Properties {
+            message_id: .Some(event.event_id.clone()), delivery_mode: .Some(.Persistent),
+            content_type: .Some("application/json"),
+        },
+        body: std.bytes.of_str(body),
+    }
+}
+
+@tag("pure")
+test "delivery validation rejects each incorrect AMQP field independently" {
+    let s = subscription("metadata")
+    let good = sample_delivery(s)?
+    let event = checked<u64>(s.route, good)?
+    assert event.event_id == "event-42" && event.payload == 42
+
+    for bad in [
+        amqp.Delivery { delivery_tag: 0, ..good.clone() },
+        amqp.Delivery { consumer_tag: "", ..good.clone() },
+        amqp.Delivery { exchange: "kinetiq.e.tests.metadata.v2", ..good.clone() },
+        amqp.Delivery { routing_key: "tests.other", ..good.clone() },
+    ] {
+        assert (try checked<u64>(s.route, bad)) is .Err(.Metadata)
+    }
+    for props in [
+        amqp.Properties { message_id: .Some("event-43"), ..good.properties.clone() },
+        amqp.Properties { message_id: .None, ..good.properties.clone() },
+        amqp.Properties { delivery_mode: .Some(.Transient), ..good.properties.clone() },
+        amqp.Properties { delivery_mode: .None, ..good.properties.clone() },
+        amqp.Properties { content_type: .Some("text/plain"), ..good.properties.clone() },
+        amqp.Properties { content_type: .None, ..good.properties.clone() },
+    ] {
+        let bad = amqp.Delivery { properties: props.clone(), ..good.clone() }
+        assert (try checked<u64>(s.route, bad)) is .Err(.Metadata)
+    }
+}
+
+@tag("pure")
+test "only recovering pulls retain valid deliveries after a settlement error" {
+    let delivery = sample_delivery(subscription("recovery"))?
+    let timeout = amqp.Error.Timeout { doing: "settling" }
+    let receipt = Receipt {
+        disposition: .Acked, generation: 1, delivery_tag: delivery.delivery_tag,
+        redelivered: false, attempts: 1,
+    }
+    for disposition in [Disposition.Acked, Disposition.Nacked("reject")] {
+        receipt.disposition = disposition.clone()
+        let recovering = PullState { recovering: true }
+        remember(mut recovering, receipt, delivery, timeout)
+        assert recovering.retryable
+        assert recovering.replay is .Some((body, cause)) && body == delivery.body && cause == timeout
+
+        let once = PullState {}
+        remember(mut once, receipt, delivery, timeout)
+        assert !once.retryable && once.replay.is_none()
+    }
+
+    let invalid = PullState { recovering: true }
+    receipt.disposition = .Invalid(.Size)
+    receipt.attempts = 0
+    remember(mut invalid, receipt, delivery, timeout)
+    assert !invalid.retryable && invalid.replay.is_none()
+}
+
+@tag("pure")
+test "reconnect delays stop at the attempt limit and propagate terminal errors" {
+    let timeout = amqp.Error.Timeout { doing: "connecting" }
+    let state = PullState { recovering: true }
+    let delays: Vec<u64> = []
+    for attempt in 1..6 { delays.push(reconnect_delay(state, attempt, timeout)?) }
+    assert delays == [100, 200, 400, 800, 1600]
+    for attempt in [6u64, 7u64] {
+        assert (try reconnect_delay(state, attempt, timeout)) is .Err(error) && error == timeout
+    }
+    let auth = amqp.Error.Auth("credentials")
+    assert (try reconnect_delay(state, 1, auth)) is .Err(error) && error == auth
+    state.retryable = false
+    assert (try reconnect_delay(state, 1, timeout)) is .Err(error) && error == timeout
+}

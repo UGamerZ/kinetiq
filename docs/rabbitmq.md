@@ -4,15 +4,19 @@ The optional `kinetiq_rabbitmq` package uses AMQP 0-9-1. Use trusted test data o
 
 ## Run the demo and integration tests
 
-Install [Blood 0.0.30 and Clang](packaging.md), Python 3.10+ and Docker with a local socket at `/var/run/docker.sock`. Run the integration suite from the repository root.
+Install [Blood 0.0.30 and Clang](packaging.md) and Python 3.10+. Run these commands from the repository root. A cold cache needs network access to fetch the locked packages.
 
-```sh
-scripts/broker.sh
-```
+| Command | What runs |
+|---|---|
+| `scripts/broker.sh --unit` | Adapter unit tests on the VM and native runtime. No broker, Erlang or Docker required. |
+| `scripts/broker.sh` | Full suite with a pinned RabbitMQ 4.4.2 container. Requires local Docker at `/var/run/docker.sock`. |
+| `scripts/broker.sh --local` | Same full suite with a temporary RabbitMQ process on the host. No Docker required. |
 
-The [script](../scripts/broker.sh) stages a clean workspace, verifies the lockfile and starts RabbitMQ 4.4.2 on a temporary loopback port. Separate publisher and consumer processes exchange a typed order. Expect `Confirmation.Confirmed` followed by `generation=1 redelivered=false Disposition.Acked`.
+For `--local`, use the [generic UNIX distribution of RabbitMQ](https://www.rabbitmq.com/docs/install-generic-unix) and a compatible Erlang/OTP installation. Put RabbitMQ's `sbin` and Erlang's `bin` on `PATH`. Check that `rabbitmq-server`, `rabbitmqctl`, `rabbitmq-diagnostics`, `erl` and `epmd` resolve to those installations. Run as a regular user. The launcher must run the Erlang VM in the foreground and preserve its PID. Service managers and system service wrappers may change the user or PID.
 
-The tests delete a test dead-letter queue, kill a test consumer, close connections and suspend the disposable broker. The script cleans up its container and workspace on exit. Use `scripts/broker.sh --check` to build without Docker or `scripts/broker.sh --bench` for the [round-trip benchmark](benchmarks.md).
+The [script](../scripts/broker.sh) verifies the lockfile in a temporary workspace. Both full modes start a new node on a temporary loopback port and override `KINETIQ_AMQP_URL` for the test processes. The local mode gives the node its own storage, configuration, Erlang cookie and port mapper. It verifies the broker PID before injecting failures. The test programs run on the host in both modes.
+
+Separate publisher and consumer processes exchange a typed order. Expect `Confirmation.Confirmed` followed by `generation=1 redelivered=false Disposition.Acked`. The tests also delete a test dead-letter queue, kill a test consumer, close connections and suspend the disposable broker. The script stops the node and removes its temporary workspace on exit. Use `scripts/broker.sh --check` to build without a broker or `scripts/broker.sh --bench` for the Docker [round-trip benchmark](benchmarks.md).
 
 ## Add the adapter to an application
 

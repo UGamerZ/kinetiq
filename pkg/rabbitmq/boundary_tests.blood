@@ -163,6 +163,51 @@ test "encoded envelope limit is inclusive and a wrong route never passes encodin
 }
 
 @tag("pure")
+test "codec checks the route before byte limits and byte limits before JSON" {
+    let s = subscription("precedence")
+    let e = sample(s, 1)
+    let body = encode(s.route, e)?
+    assert decode<u64>(s.route, body)?.event_id == e.event_id
+    s.route.window = 0
+    assert (try encode(s.route, e)) is .Err(.Schema)
+    assert (try decode<u64>(s.route, body)) is .Err(.Schema)
+    s.route.max_bytes = 1
+    assert (try decode<u64>(s.route, "{}")) is .Err(.Schema)
+    s.route.window = 1
+    assert (try decode<u64>(s.route, "{}")) is .Err(.Size)
+    s.route.max_bytes = 2
+    assert (try decode<u64>(s.route, "{}")) is .Err(.Json)
+}
+
+@tag("pure")
+test "codec preserves unsigned timestamp and schema limits without wrapping" {
+    let s = subscription("range")
+    s.route.key.version = std.u64.MAX
+    let max = "18446744073709551615"
+    let body = "{\"wire_version\":1,\"event_key\":\"tests.range\",\"schema_version\":$max,\"timestamp_ms\":$max,\"event_id\":\"id\",\"payload\":0}"
+    let event = decode<u64>(s.route, body)?
+    assert event.key == s.route.key && event.timestamp_ms == std.u64.MAX
+    for field in ["schema_version", "timestamp_ms"] {
+        for invalid in ["-1", "18446744073709551616", "null"] {
+            let malformed = body.replace("\"$field\":$max", "\"$field\":$invalid")
+            assert (try decode<u64>(s.route, malformed)) is .Err(.Json)
+        }
+    }
+}
+
+@tag("pure")
+test "codec rejects duplicate identity fields including escaped spellings" {
+    let s = subscription("identity")
+    let body = "{\"wire_version\":1,\"event_key\":\"tests.identity\",\"schema_version\":1,\"timestamp_ms\":0,\"event_id\":\"first\",\"payload\":42}"
+    let escaped = body.replace("event_id", "event_\\u0069d")
+    assert decode<u64>(s.route, escaped)?.event_id == "first"
+    for source in [body, escaped] {
+        let duplicate = source.replace("\"payload\":", "\"event_id\":\"second\",\"payload\":")
+        assert (try decode<u64>(s.route, duplicate)) is .Err(.Json)
+    }
+}
+
+@tag("pure")
 test "every disposition refuses a stale generation before settlement" {
     let outcomes: Vec<(Disposition, kinetiq.Settlement)> = [
         (.Acked, .Ack), (.Nacked("failed"), .Reject), (.Cancelled, .LeaveUnacked),

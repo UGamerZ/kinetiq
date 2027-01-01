@@ -66,3 +66,26 @@ test "transport keeps type identity checks and generation evidence" {
     }
     assert !local_capabilities().confirms
 }
+
+@tag("pure")
+test "T10 dispatch compares the full schema version before invoking the handler" {
+    // Version 2^32 + 1 has the same low 32 bits as version 1.
+    let expected = EventKey { name: "mail.ready", version: 4294967297 }
+    let msg = Delivery {
+        envelope: Envelope { event_id: "m1", key: expected.clone(), timestamp_ms: 0, payload: "hi" },
+        subscription_id: "mail", attempt: 1
+    }
+    let calls: u64 = 0
+    for version in [expected.version, 1u64, 0u64] {
+        msg.envelope.key.version = version
+        let result = try dispatch(msg, expected) { event, id, attempt =>
+            calls += 1
+            assert event.key == expected
+            accept_text(event, id, attempt)
+        }
+        if version == expected.version { assert result is .Ok(.Success) }
+        else if version == 0 { assert result is .Err(.Malformed) }
+        else { assert result is .Err(.UnsupportedSchema) }
+        assert calls == 1
+    }
+}

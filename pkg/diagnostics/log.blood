@@ -38,6 +38,7 @@ pub layer Buffered: kinetiq.Hooks, Buffer {
     }
 }
 
+@tag("native_unit")
 test "bounded log keeps event IDs out of labels and exposes overflow" {
     provide { Buffered } {
         let notice = kinetiq.Notice {

@@ -4,13 +4,15 @@ Run from the repository root with [Blood 0.0.30 and Python 3.10+](packaging.md).
 
 | Command | Coverage |
 |---|---|
+| `scripts/test.sh --unit` | Core, test support and diagnostics. Runs `pure` tests on the VM and native runtime, and `native_unit` tests that need native effects or synchronization. |
+| `scripts/broker.sh --unit` | Broker-free checks of JSON, AMQP metadata, returned messages, settlement and reconnect policy on the VM and native runtime. |
 | `scripts/test.sh` | Pure policies on the VM, the full native workspace, then the native test support suite with 1, 2 and 4 pool threads. Includes the [language and packaging probes](spikes.md) and four expected compiler refusals. |
 | `scripts/test.sh --release` | Native workspace under release optimization. |
 | `scripts/test.sh --guard` | Native overflow and underflow guard runs on Linux. |
 | `scripts/test.sh --model` | [Bounded admission and shutdown models](../model/README.md) on the VM and native runtime. A cold cache needs network access to fetch the locked verifier. |
 | `scripts/stress.sh` | [T11 lifecycle and heap checks](stress.md) on Linux. Use `--extended PATH` for a longer RSS series. |
 | `scripts/external.sh` | T14 builds an [independent consumer](packaging.md) from local files. Add `--git` to fetch the committed revision into two empty caches. |
-| `scripts/broker.sh` | T16 runs the [RabbitMQ checks](adr/0004-rabbitmq-gate.md) against a disposable broker. See the [Docker prerequisites](rabbitmq.md). |
+| `scripts/broker.sh` or `scripts/broker.sh --local` | T16 runs the [RabbitMQ checks](adr/0004-rabbitmq-gate.md), including process failures, with Docker or a [private local node](rabbitmq.md). |
 
 The [suite runner](../scripts/blood_suite.py) rejects cached, missing, duplicate, refused, skipped or incomplete verdicts and checks the engine, guard mode and test count. VM tests cover deterministic policies. Use native runs to exercise scheduling, real waits and shutdown races.
 

@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts=$PWD/scripts
 test_timeout=45
-workspace_count=79
+workspace_count=82
+pure_count=23
 suite() {
     local minimum=$1
     shift
@@ -11,6 +12,12 @@ suite() {
 }
 case "$#:${1-}" in
     0:) python3 "$scripts/test_blood_suite.py" ;;
+    1:--unit)
+        suite "$pure_count" vm --tag pure
+        suite "$pure_count" native --tag pure
+        suite 6 native --tag native_unit
+        exit 0
+        ;;
     1:--release)
         test_timeout=60
         suite "$workspace_count" release
@@ -38,12 +45,12 @@ case "$#:${1-}" in
         exit 0
         ;;
     *)
-        echo "usage: scripts/test.sh [--release|--guard|--model]" >&2
+        echo "usage: scripts/test.sh [--unit|--release|--guard|--model]" >&2
         exit 2
         ;;
 esac
 
-suite 20 vm --tag pure
+suite "$pure_count" vm --tag pure
 suite "$workspace_count" native
 for width in 1 2 4; do
     BLOOD_THREADS=$width suite 59 native kinetiq_testing

@@ -15,7 +15,7 @@ Use the pinned MIT-licensed [amqp.blood 0.2.0](https://github.com/infinitytmbots
 
 ## T16 acceptance checks
 
-Run [`scripts/broker.sh`](../../scripts/broker.sh) from the repository root. The harness runs pure VM checks, native tests against a disposable RabbitMQ node and separate process checks.
+Run [`scripts/broker.sh`](../../scripts/broker.sh) from the repository root. The harness runs pure VM checks, native tests against a disposable RabbitMQ node and separate process checks. Docker is the default. With [`--local`](../rabbitmq.md), the same checks use a temporary host process.
 
 | Case | Required behavior |
 |---|---|

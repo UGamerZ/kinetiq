@@ -29,6 +29,7 @@ test "T12 registered subscription labels cannot add fields or lines to a buffere
     }
 }
 
+@tag("native_unit")
 test "T12 direct notices preserve safe labels and escape literal percent signs and key delimiters" {
     provide { Buffered } {
         let notice = kinetiq.Notice {
@@ -46,6 +47,7 @@ test "T12 direct notices preserve safe labels and escape literal percent signs a
     }
 }
 
+@tag("native_unit")
 test "T07 T12 failure records and log lines have independent limits and drain resets both" {
     provide { Buffered } {
         let failure = kinetiq.Failure {

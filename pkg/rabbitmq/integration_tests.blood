@@ -149,6 +149,8 @@ test "reject malformed, oversized, wrong schema and bad metadata without calling
         let wrong = good.replace("tests.decode", "tests.unknown")
         let unknown = good.replace("\"wire_version\":1", "\"wire_version\":2")
         let extra = good.replace("\"wire_version\"", "\"extra\":1,\"wire_version\"")
+        let duplicate = good.replace("\"event_id\":", "\"event_\\u0069d\":\"fake\",\"event_id\":")
+        let overflow = good.replace("\"timestamp_ms\":1234", "\"timestamp_ms\":18446744073709551616")
         assert (try decode<u64>(s.route, extra)) is .Err(.Json)
         assert (try decode<u64>(s.route, unknown)) is .Err(.Schema)
         let calls: u64 = 0
@@ -158,7 +160,7 @@ test "reject malformed, oversized, wrong schema and bad metadata without calling
         }
         let cases: Vec<(str, Invalid)> = [
             ("{", .Json), (large, .Size), (wrong, .Schema), (unknown, .Schema),
-            (extra, .Json), (schema, .Schema), (good, .Metadata),
+            (extra, .Json), (schema, .Schema), (duplicate, .Json), (overflow, .Json), (good, .Metadata),
         ]
         for (body, expected) in cases {
             if expected == .Metadata { props.message_id = .Some("another-id") }
@@ -169,8 +171,17 @@ test "reject malformed, oversized, wrong schema and bad metadata without calling
                 .Success
             }?
             assert result is .Some(r) && r.attempts == 0 && r.disposition == .Invalid(expected)
+            assert calls == 0
         }
-        assert calls == 0
+        // The same route and ID must still accept a valid delivery after the refusals.
+        assert publish(conn, s.route, sample(s, 4))? == .Confirmed
+        let valid = consume_one<u64>(conn, s, 2000, 1) { e, id, attempt =>
+            calls += 1
+            if e.event_id == "event-4" && e.payload == 4 && id == s.id && attempt == 1 {
+                .Success
+            } else { .Cancelled }
+        }?
+        assert calls == 1 && valid is .Some(r) && r.disposition == .Acked && !r.redelivered
         assert ch.queue_declare_passive(s.queue())?.message_count == 0
         assert ch.queue_declare_passive(s.dead_queue())?.message_count == cases.len().to_u32()
     }
@@ -229,19 +240,9 @@ test "one-shot pulls do not return untouched messages after ACK or NACK" {
     }
 }
 
-test "reconnect budget counts all attempts and stops at a settlement barrier" {
-    let timeout = amqp.Error.Timeout { doing: "connecting" }
-    let state = PullState {}
-    let delays: Vec<u64> = []
-    for attempt in 1..7 {
-        match (try reconnect_delay(state, attempt, timeout)) {
-            .Ok(ms) => delays.push(ms),
-            .Err(error) => { assert error == timeout && attempt == 6 },
-        }
-    }
-    assert delays == [100, 200, 400, 800, 1600]
-    assert (try reconnect_delay(state, 1, .Auth("credentials"))) is .Err(.Auth(_))
+test "recovery stops after a broker ACK or NACK" {
     provide { std.sys.Host, tls.Disabled } {
+        let timeout = amqp.Error.Timeout { doing: "connecting" }
         let invalid = amqp.Config { timeout_ms: 0 }
         assert (try receive<u64>(invalid, subscription("limits"), 10) { _, _, _ => .Success }) is .Err(.Config(_))
         let conn = connect()?
@@ -256,7 +257,9 @@ test "reconnect budget counts all attempts and stops at a settlement barrier" {
             let receipt = pull<u64>(conn, s, 2000, 1, mut progress) { _, _, _ =>
                 if i == 0 { .Success } else { .Permanent("reject") }
             }?
-            assert receipt.is_some()
+            let .Some(r) = receipt else { fail amqp.Error.Protocol("missing settlement receipt") }
+            if i == 0 { assert r.disposition == .Acked }
+            else { assert r.disposition == .Nacked("reject") }
             assert (try reconnect_delay(progress, 1, timeout)) is .Err(error) && error == timeout
         }
     }

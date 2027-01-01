@@ -8,9 +8,11 @@
   "completed": ["M0–M6", "Gates A–D"],
   "checks": {
     "scripts/check.sh": "workspace and examples passed",
-    "scripts/test.sh": "20 VM, 79 native, 59 repeated at 1/2/4 threads",
+    "scripts/test.sh --unit": "23 VM, 29 native passed",
+    "scripts/test.sh": "23 VM, 82 native, 59 repeated at 1/2/4 threads",
     "scripts/test.sh --model": "4 VM and 4 native passed",
-    "scripts/broker.sh": "13 VM, 37 native and process checks passed",
+    "scripts/broker.sh --unit": "22 VM and 22 native passed without a broker",
+    "scripts/broker.sh": "22 VM, 47 native and process checks passed with Docker and with --local",
     "scripts/bench.sh --smoke": "passed",
     "scripts/sustained.sh --smoke": "passed"
   },

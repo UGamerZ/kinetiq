@@ -21,7 +21,7 @@ blood --frozen run order_pipeline.main
 * [Hello events](examples/hello_events/main.blood) publishes one order to billing and notifications. Expect `orders.created: 2 deliveries completed`.
 * [Telemetry](examples/telemetry_pipeline/main.blood) deliberately saturates two queues, retries a transient error and records a permanent one. Expect `accepted=5 rejected=3 completed=4 retries=1 failed=1`. Counts are per delivery.
 * [Order pipeline](examples/order_pipeline/main.blood) runs two typed engines concurrently. The upstream workers publish invoices and join before invoice intake closes. Expect `4 orders, 4 invoices, 2500 cents`.
-* [RabbitMQ](examples/rabbitmq_demo/main.blood) runs via `scripts/broker.sh` on Linux with local Docker. This command starts and removes an isolated loopback broker, tests two processes and injects connection failures. No shared account is required.
+* [RabbitMQ](examples/rabbitmq_demo/main.blood) runs on Linux with `scripts/broker.sh` (Docker) or `scripts/broker.sh --local` (installed RabbitMQ and Erlang). Both start a private loopback broker, test separate processes and inject connection failures. See [setup and test modes](docs/rabbitmq.md).
 
 For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/external.sh --git` to verify a separate consumer locked to the local Git commit. The [copyable local dependency recipe](docs/packaging.md) uses a workspace member called `kinetiq` with `caps: [.Clock, .Scheduler]`. A public release tag is pending owner approval.
 

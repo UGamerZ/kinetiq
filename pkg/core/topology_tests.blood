@@ -26,3 +26,29 @@ test "topology rejects a schema already bound by a different family" {
     let groups: Vec<Vec<Subscription>> = [[binding("a", 1), binding("b", 2)], [binding("c", 3)], [binding("d", 2)]]
     assert (try validate_topology(groups)) is .Err(.AmbiguousSchema)
 }
+
+@tag("pure")
+test "engine validation checks nonadjacent subscription IDs independently of the route" {
+    let routes: Vec<Subscription> = [binding("archive", 1), binding("audit", 1), binding("notify", 2)]
+    routes[2].key.name = "invoices.sent"
+    assert validate(routes, Limits {})? == 3
+    routes[2].id = "archive"
+    assert (try validate(routes, Limits {})) is .Err(.DuplicateId)
+}
+
+@tag("pure")
+test "topology distinguishes ID and schema conflicts in later entries across families" {
+    let groups: Vec<Vec<Subscription>> = [
+        [binding("audit", 1), binding("archive", 2)],
+        [binding("bill", 3)],
+        [binding("notify", 4), binding("receipt", 2)]
+    ]
+    // Two families may use version 2 for different event names.
+    groups[2][1].key.name = "invoices.sent"
+    assert (try validate_topology(groups)) is .Ok(_)
+    groups[2][1].id = "archive"
+    assert (try validate_topology(groups)) is .Err(.DuplicateId)
+    groups[2][1].id = "receipt"
+    groups[2][1].key.name = "orders.placed"
+    assert (try validate_topology(groups)) is .Err(.AmbiguousSchema)
+}

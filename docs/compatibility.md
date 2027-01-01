@@ -6,7 +6,7 @@
 | macOS 15 Apple silicon | Passed the required native, VM, release, examples, model and Git checks in hosted CI |
 | Linux arm64 | Best effort, passed native, VM, guard, release, model, stress, examples and Git checks on Ubuntu 24.04 arm64 |
 | Windows and WebAssembly | Outside the supported runtime matrix |
-| RabbitMQ 4.4.2, one private Docker node | Local Linux acceptance passed |
+| RabbitMQ 4.4.2, one private loopback node | Linux checks passed with Docker and with the local server on Erlang/OTP 27.3 |
 | Remote TLS, failover cluster, trusted durability across broker restarts | Not verified |
 
 Heap profiling, native guard modes and fault injection run on Linux. Tag installation runs only on the framework release tag.
