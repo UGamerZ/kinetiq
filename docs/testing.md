@@ -6,7 +6,8 @@ Run from the repository root with [Blood 0.0.30 and Python 3.10+](packaging.md).
 |---|---|
 | `scripts/test.sh --unit` | Core, test support and diagnostics. Runs `pure` tests on the VM and native runtime, and `native_unit` tests that need native effects or synchronization. |
 | `scripts/broker.sh --unit` | Broker-free checks of JSON, AMQP metadata, returned messages, settlement and reconnect policy on the VM and native runtime. |
-| `scripts/test.sh` | Pure policies on the VM, the full native workspace, then the native test support suite with 1, 2 and 4 pool threads. Includes the [language and packaging probes](spikes.md) and four expected compiler refusals. |
+| `scripts/test.sh` | Pure policies on the VM, the full native workspace, then the native test support suite with 1, 2 and 4 pool threads. Includes the [language and packaging probes](spikes.md) and six expected compiler refusals. |
+| `scripts/negative.sh` | Run only the [compile-time checks](spikes.md#run-only-the-compiler-and-package-probes) for payloads, engine ownership and worker handlers. |
 | `scripts/test.sh --release` | Native workspace under release optimization. |
 | `scripts/test.sh --guard` | Native overflow and underflow guard runs on Linux. |
 | `scripts/test.sh --model` | [Bounded admission and shutdown models](../model/README.md) on the VM and native runtime. A cold cache needs network access to fetch the locked verifier. |

@@ -1,0 +1,7 @@
+namespace negative
+
+pub fn invalid(app: kinetiq.Engine<u64>) needs { kinetiq.Hooks, std.tasks.Tasks } {
+    let _ = kinetiq.serve(app) { _event, _id, _n =>
+        kinetiq.Status.Accepted
+    }
+}

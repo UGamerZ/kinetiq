@@ -1,6 +1,6 @@
 namespace negative
 
-pub fn invalid() {
-    let queue = std.sync.Channel.new<view str>(1)
-    std.sync.Channel.release(move queue)
+pub fn invalid() -> kinetiq.Engine<view str> fails { kinetiq.ConfigError } {
+    let q = kinetiq.Subscription { id: "a", key: kinetiq.EventKey { name: "a.b", version: 1 } }
+    kinetiq.open<view str>([q], kinetiq.Limits {})?
 }

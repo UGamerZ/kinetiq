@@ -1,0 +1,6 @@
+namespace negative
+
+pub fn invalid(move app: kinetiq.Engine<u64>) {
+    kinetiq.release(move app)
+    let _ = app.start()
+}

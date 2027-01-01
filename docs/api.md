@@ -21,7 +21,9 @@ All names below belong to `kinetiq` unless qualified. The linked sources are the
 
 For multiple typed engines, call [`validate_topology(groups)`](../pkg/core/topology.blood) at the composition root with one list of subscriptions per payload family. It rejects empty groups, duplicate IDs within and across groups, and a schema key bound to different groups. Multiple subscribers within one group may share the key. Each engine checks only its own subscriptions and limits on open. Divide the application's worker and pending delivery budgets among the engines before opening them.
 
-`validate(configs, limits)` returns the worker count or fails with `ConfigError`. `open<T>(configs, limits)` runs validation and takes an independent copy of the settings. Use owned, portable, shareable, cloneable payloads. The compiler rejects incompatible event types, views in channels, dropped engine handles and non-shareable services in worker closures. Check these refusals with `scripts/negative.sh`.
+`validate(configs, limits)` returns the worker count or fails with `ConfigError`. `open<T>(configs, limits)` runs validation and takes an independent copy of the settings. Use owned, portable, shareable, cloneable payloads.
+
+Run `scripts/negative.sh` to check the [compiler diagnostics](spikes.md#run-only-the-compiler-and-package-probes). Blood rejects incompatible event types and borrowed payloads such as `open<view str>`. It also rejects dropping an engine without releasing it, using it after release, capturing a non-shareable service in a worker or returning a publication `Status` from a handler that requires an `Outcome`.
 
 ## [Publishing and inspection](../pkg/core/local.blood)
 

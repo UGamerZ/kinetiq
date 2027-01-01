@@ -37,6 +37,8 @@ Expect five native language tests, one VM simulation and one native package test
 | Fixture | Expected diagnostic |
 |---|---|
 | `payload` | `type_mismatch` or `argument_type` for a different payload type |
-| `portable` | `trait_impl` for a borrowed view without `Portable` |
+| `portable` | `trait_impl` because `kinetiq.open<view str>` requires a `Portable` payload |
 | `leak` | `linear_not_consumed` for an unreleased engine |
+| `after_release` | `use_after_move` for calling `app.start()` after `kinetiq.release(move app)` |
 | `provider` | `service_wiring` for a worker service that lacks `Shareable` |
+| `handler_result` | `type_mismatch` for a `serve` handler returning `Status.Accepted` instead of an `Outcome` |

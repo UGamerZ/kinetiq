@@ -13,13 +13,17 @@ reject() {
         echo "Unexpectedly compiled: $1" >&2
         exit 1
     fi
-    grep -q 'fixture.blood' "$tmp/output" && grep -Eq "$2" "$tmp/output" || {
+    # Match the diagnostic and its source together, even if Core also emits errors.
+    grep -Eq "rejected ($2).*bad/fixture[.]blood:" "$tmp/output" || {
+        echo "Unexpected diagnostic: $1" >&2
         cat "$tmp/output" >&2
         exit 1
     }
     echo "Expected rejection: $1"
 }
-reject payload 'type_mismatch|argument_type'
+reject payload '(type_mismatch|argument_type).*Envelope'
 reject portable 'trait_impl.*Portable'
 reject leak 'linear_not_consumed'
+reject after_release 'use_after_move'
 reject provider 'service_wiring.*Shareable'
+reject handler_result 'type_mismatch.*Outcome.*Status'
