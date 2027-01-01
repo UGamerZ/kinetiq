@@ -16,7 +16,7 @@ case ${1:-} in
     "")
         cp -R "$root/pkg/core" "$tmp/core"
         cd "$tmp"
-        echo 'Workspace { members: ["core", "app"], toolchain: "0.0.28" }' > workspace.blood
+        echo 'Workspace { members: ["core", "app"], toolchain: "0.0.30" }' > workspace.blood
         pin=''
         source='.Path { path: "../core" }'
         ;;
@@ -35,7 +35,7 @@ case ${1:-} in
         # Scope Blood's checkout discovery to app/, even under a shared temp root.
         git init --quiet
         export BLOOD_PKG_CACHE="$tmp/cache"
-        pin='toolchain: "0.0.28"'
+        pin='toolchain: "0.0.30"'
         source=".Git { url: \"$url\", path: \"pkg/core\", $ref }"
         ;;
     *) usage ;;

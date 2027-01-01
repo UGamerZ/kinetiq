@@ -46,6 +46,6 @@ found = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in Path("pkg/c
 if found != expected:
     sys.exit("Comparison sources do not match the original measurements")
 PY
-echo 'Workspace { members: ["pkg/core", "sustained"], toolchain: "0.0.28" }' >workspace.blood
+echo 'Workspace { members: ["pkg/core", "sustained"], toolchain: "0.0.30" }' >workspace.blood
 blood pkg lock
 blood --frozen build sustained.main --opt 3 -o "$1"

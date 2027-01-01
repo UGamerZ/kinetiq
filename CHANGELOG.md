@@ -11,6 +11,8 @@
 
 ### Candidate review
 
+- Pinned Blood 0.0.30 for the compiler ownership and stack-probe fixes and refreshed the matching model and TLS packages. Arm64 builds now require Clang 18+ or Apple Clang 17+.
+
 - Added bounded publisher-side reclamation of settled copies and verification under concurrent publication, shutdown and cancellation.
 - Preserved individual RabbitMQ returns and resolved confirms when a batch is interrupted. Refused disabled connection and RPC timeouts.
 - Stopped retrying deliveries after scope cancellation and made backoff interruptible. Added redelivery tests on a real broker.

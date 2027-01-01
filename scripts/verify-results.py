@@ -111,7 +111,8 @@ def verify(directory, size=None, *, repeat=False):
     meta = json.loads((directory / "environment.json").read_text())
     check_sources(meta, live)
     width = 2 if live else 4
-    require(meta["blood"].startswith("blood 0.0.28 ") and meta["blood_threads"] == str(width),
+    pin = re.search(r'toolchain: "(0[.]0[.](28|30))"', (ROOT / "scripts/build-previous.sh").read_text())
+    require(pin and meta["blood"].startswith(f"blood {pin[1]} ") and meta["blood_threads"] == str(width),
             "wrong toolchain or Blood thread count")
     if live:
         engines = ["raw", "original", "before", "core", "reuse"]

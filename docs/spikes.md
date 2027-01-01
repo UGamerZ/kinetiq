@@ -1,4 +1,11 @@
 # Blood capability checks
+
+## Fixed compiler rerun
+
+Blood 0.0.30 (#b47e811c, store #0a10e4f8), release tag commit `c28f09053cb2fdabfd3bd6ee6aa8222ad3614309`. [ADR 0011](adr/0011-blood-0030.md) explains the pin change. Checked the bundled skill, upgrade guide, CLI help and exported `kinetiq.*` signatures. On Debian 13 x86-64 with Clang 19.1.7, `scripts/test.sh` repeated the five native and one VM language probes, the package probe and executable, and the four negative fixtures. Both VM and native model tests passed with the release's `verify` package. No Core or adapter API change was necessary.
+
+## Original baseline
+
 Blood 0.0.28 (#de7e0ab5, store #b6a0044a), release tag c3b7430d145ebedb7248e0b92a86780d14c8c211, Debian 13 x86_64, Clang 19.1.7. Verified release SHA256SUMS and reviewed release notes, SECURITY and the installed share/skill/SKILL.md. See SECURITY.md for advisory review.
 
 Inspected `blood --help`, `blood guide` (language, ownership, effects, concurrency, testing, packages), `blood map --sig 'std.sync.*Channel*' 'std.*Mutex*' std.tasks.for_n_bounded`, `blood pkg search schedule` and `blood pkg add schedule --dry-run`. Schedule would add a Clock grant. Core needs only a saturating deterministic delay and interruptible Tasks waits. Use the standard Clock test providers and explicit counter snapshots instead of pulling in a telemetry stack.

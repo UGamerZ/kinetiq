@@ -1,12 +1,12 @@
 # Kinetiq 0.1.0 release candidate
 
-This candidate includes Core and an optional RabbitMQ adapter. It has no release tag. The [hosted matrix](compatibility.md) covers Linux x86-64, Linux arm64 and macOS arm64 with Blood 0.0.28. All three local examples, the independent consumer and the disposable broker demo run from the [README](../README.md).
+This candidate includes Core and an optional RabbitMQ adapter. It has no release tag. The [hosted matrix](compatibility.md) covers Linux x86-64, Linux arm64 and macOS arm64 with Blood 0.0.30. All three local examples, the independent consumer and the disposable broker demo run from the [README](../README.md).
 
 ## Acceptance evidence
 
 | Gate | Observed result |
 |---|---|
-| A / M0 | [SP-01 through SP-06](spikes.md) passed. Blood 0.0.28 and Clang 19.1.7 installed and checked. |
+| A / M0 | [SP-01 through SP-06](spikes.md) passed. Blood 0.0.30 and Clang 19.1.7 installed and checked. |
 | B / M1–3 | FR-01–10 passed locally. See the test mapping below. |
 | C / M4–5 | FR-11–12, clean workspace and local Git consumers, all three local examples, release builds, stress, model and benchmark workloads passed locally. Hosted matrix and upstream HTTPS passed at `099da19`. Release tag install pending. |
 | D / M6 | [SP-07 and T16](adr/0004-rabbitmq-gate.md) passed all nine local criteria. |

@@ -24,6 +24,6 @@ jobs:
         run: |
           clang --version
           scripts/install-blood.sh
-          echo "$HOME/.local/kinetiq-blood" >> "$GITHUB_PATH"
+          echo "$HOME/.local/kinetiq-blood-0.0.30" >> "$GITHUB_PATH"
       - name: Test against disposable RabbitMQ
         run: scripts/broker.sh

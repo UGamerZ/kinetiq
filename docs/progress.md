@@ -3,9 +3,9 @@
 ```json
 {
   "candidate": "kinetiq 0.1.0",
-  "status": "Full Core and RabbitMQ release candidate. Technical checks passed. Owner elected to keep RC status and defer release.",
+  "status": "Pinned fixed Blood 0.0.30 and reran local checks. Awaiting the updated hosted matrix and serial results. Owner kept RC status and deferred release.",
   "platform": "Debian 13 Linux x86_64",
-  "toolchain": "Blood 0.0.28 #de7e0ab5, Clang 19.1.7",
+  "toolchain": "Blood 0.0.30 #b47e811c, Clang 19.1.7",
   "completed_local": [
     "M0",
     "M1",
@@ -36,7 +36,8 @@
     "benchmarks/results/disposal",
     "docs/rc-benchmarks.md",
     "docs/adr/0010-burst-variance.md",
-    "benchmarks/results/rc"
+    "benchmarks/results/rc",
+    "docs/adr/0011-blood-0030.md"
   ],
   "review": [
     "Reproduced and fixed success after an elapsed shutdown deadline",
@@ -56,9 +57,42 @@
     "Checked exact configuration and broker limit boundaries and concurrent control operations",
     "Verified real nonzero retry delays and per-route handler time lower and upper bounds",
     "Compared prior, aligned state, bounded return channel and their combination in 48 isolated native windows. Included independent lifetime tests and an allocation cutoff.",
-    "Fixed broker cancellation and redelivery, disabled timeouts, partial confirm evidence, JSON surrogate validation and demo output escaping."
+    "Fixed broker cancellation and redelivery, disabled timeouts, partial confirm evidence, JSON surrogate validation and demo output escaping.",
+    "Updated the compiler and first-party packages after review of 44 Blood advisories. Retained the 0.0.28 results and restored historical inputs separately."
   ],
-  "commands": {
+  "limitations": [
+    "At 1 KiB p99 and backpressure increased versus Prior. Two burst profiles below 70%. Deferred destruction can retain up to four settled clones while idle.",
+    "shared-host measurement variability",
+    "remote TLS and broker cluster not evaluated",
+    "cooperative deadlines",
+    "Blood pre-alpha"
+  ],
+  "blockers": [
+    "Release acceptance and release tag require owner approval"
+  ],
+  "next": [
+    "Verify hosted checks and installation at the new pin",
+    "Run every comparison at 0.0.30",
+    "Keep the release deferred at the owner’s request"
+  ],
+  "deferred": [
+    "P2 as listed in docs/spec-v0.1.0.md"
+  ],
+  "prior_measurements": {
+    "live": "75 processes. Ordinary Core/raw medians 82.1%, 102.0%, 99.3%. All 209438417 admitted Core deliveries completed. See docs/acceptance-benchmarks.md.",
+    "bursts": "360 serial samples in benchmarks/results/acceptance/bursts",
+    "audit": "scripts/check-recordings.sh",
+    "allocator": "48 short and 32 long Linux trials on commit 86854ea. 16 KiB default Core/raw median 65.7% (2/8 pairs at least 70%). At 8 MiB trim threshold 74.0% (5/8), with higher p99.",
+    "revision": "1b1ed80e6277a82710f2c9edd17b48a3973729ab",
+    "historical": "The earlier serial comparison measured 77.7%, 97.4% and 84.7%."
+  },
+  "blood_28_measurements": {
+    "revision": "099da1915974f429e666725e8b64f964fb0bb94d",
+    "live": "108 processes. Core/raw 93.2%, 197.9% and 188.5%. 294957134 measured Core admissions and completions. At 16 KiB +40.0% against Reviewed, +138.1% against Prior.",
+    "bursts": "360 serial observations. Below 70% in single64 and retry10. See ADR 0010 for CPU profiles and two additional sets of 100 pairs.",
+    "audit": "scripts/check-recordings.sh"
+  },
+  "blood_28_commands": {
     "scripts/check.sh": "zero lint findings, three local examples built and ran",
     "scripts/test.sh": "20 VM, 72 native, 3 x 54 test support cases, 7 spike tests and 4 expected compiler refusals passed",
     "scripts/external.sh": "independent workspace consumer passed with Clock and Scheduler only for Core",
@@ -77,41 +111,11 @@
     "python3 scripts/mutation-tests.py": "19 unchanged controls passed and all 23 injected faults triggered the intended assertions",
     "README.md": "Pinned candidate consumer and all three local examples checked"
   },
-  "limitations": [
-    "At 1 KiB p99 and backpressure increased versus Prior. Two burst profiles below 70%. Deferred destruction can retain up to four settled clones while idle.",
-    "shared-host measurement variability",
-    "remote TLS and broker cluster not evaluated",
-    "cooperative deadlines",
-    "Blood pre-alpha"
-  ],
-  "blockers": [
-    "Release acceptance and release tag require owner approval"
-  ],
-  "next": [
-    "Keep the RC untagged in the authorized CI branch. Await a separate owner decision on release, license and tag."
-  ],
-  "deferred": [
-    "P2 as listed in docs/spec-v0.1.0.md"
-  ],
-  "ci": {
+  "blood_28_ci": {
     "prior_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53033173921",
     "prior_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53033173823",
     "measured_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53092957203",
     "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53092957206"
-  },
-  "prior_measurements": {
-    "live": "75 processes. Ordinary Core/raw medians 82.1%, 102.0%, 99.3%. All 209438417 admitted Core deliveries completed. See docs/acceptance-benchmarks.md.",
-    "bursts": "360 serial samples in benchmarks/results/acceptance/bursts",
-    "audit": "scripts/check-recordings.sh",
-    "allocator": "48 short and 32 long Linux trials on commit 86854ea. 16 KiB default Core/raw median 65.7% (2/8 pairs at least 70%). At 8 MiB trim threshold 74.0% (5/8), with higher p99.",
-    "revision": "1b1ed80e6277a82710f2c9edd17b48a3973729ab",
-    "historical": "The earlier serial comparison measured 77.7%, 97.4% and 84.7%."
-  },
-  "measurements": {
-    "revision": "099da1915974f429e666725e8b64f964fb0bb94d",
-    "live": "108 processes. Core/raw 93.2%, 197.9% and 188.5%. 294957134 measured Core admissions and completions. At 16 KiB +40.0% against Reviewed, +138.1% against Prior.",
-    "bursts": "360 serial observations. Below 70% in single64 and retry10. See ADR 0010 for CPU profiles and two additional sets of 100 pairs.",
-    "audit": "scripts/check-recordings.sh"
   }
 }
 ```

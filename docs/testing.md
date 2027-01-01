@@ -1,6 +1,6 @@
 # What the checks prove
 
-Run the commands below with Blood 0.0.28 on PATH. The suites require fresh verdicts. Refusals, timeouts, skipped tests and discovery below the checked minimum fail the run. A VM run of a pure case, or a repeat at another thread count, exercises the same test again.
+Run the commands below with Blood 0.0.30 on PATH. The suites require fresh verdicts. Refusals, timeouts, skipped tests and discovery below the checked minimum fail the run. A VM run of a pure case, or a repeat at another thread count, exercises the same test again.
 
 | Command | Coverage |
 |---|---|

@@ -1,6 +1,8 @@
 # Tiny admission model
 
-The first-party `verify` library is an optional test dependency, locked to the Blood 0.0.28 tag. It carries no host grants. Run `scripts/test.sh --model` from the repository root to check the lockfile and require at least four successful tests per engine with no skips or refusals. The initial fetch needs access to the official Blood repository. Blood 0.0.28 cannot populate an empty package cache with `--frozen`. The script checks that fetching keeps the committed lockfile byte-identical before proceeding.
+The model uses Blood 0.0.30. Its only dependency is the test-only [`verify` library](https://github.com/anomalyco/blood/tree/v0.0.30/pkg/verify), with no host grants. The [lockfile](package.lock) pins the Blood release tag `v0.0.30` to commit `c28f09053cb2fdabfd3bd6ee6aa8222ad3614309`. The package's own version is `0.1.0`.
+
+Run `scripts/test.sh --model` from the repository root. An empty package cache requires access to the official Blood repository. The script fetches the dependency, checks that the lockfile remains byte-identical, then runs frozen checks and requires at least four successful tests per engine with no skips or refusals.
 
 To run the individual commands from this directory, use the following.
 
@@ -52,4 +54,4 @@ The mutation test uses one offer per route and one pending credit. Counting a ta
 
 The model covers the running phase. It treats the capacity decision and successful channel insertion as one step. Once a publisher has found available global budget, concurrent workers can only make more budget available. The model abstracts this interval and combines dequeue and progress accounting into one logical take. Terminal outcomes are equivalent for returning credits. Retries retain the worker slot. The model omits actual channel behavior, multiple workers on one route, the gap between physical receive and progress accounting, shutdown, timing, and metrics reads during contention. The [native tests](../pkg/testing/additional_tests.blood) exercise these implementation details. Neither model proves the compiled implementation correct.
 
-The second model exhausted all six state spaces (6,225 states summed across configurations) and detected the deliberately premature credit release. On Linux x86-64 with Blood 0.0.28, the combined suite passed 4/4 tests in the VM and 4/4 natively with verdict caching disabled. Both negative cases are expected counterexamples asserted by passing tests.
+The second model exhausted all six state spaces (6,225 states summed across configurations) and detected the deliberately premature credit release. On Linux x86-64 with Blood 0.0.30, the combined suite passed 4/4 tests in the VM and 4/4 natively with verdict caching disabled. Both negative cases are expected counterexamples asserted by passing tests.

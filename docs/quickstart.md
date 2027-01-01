@@ -1,6 +1,6 @@
 # First delivery
 
-Follow [packaging](packaging.md) to install Blood 0.0.28, activate it and create the independent consumer. Start from [hello_events](../examples/hello_events/main.blood). Use a stable event key and version, declare unique subscription IDs and pass owned payloads. The caller supplies UTC milliseconds and the ID, or uses `stamp` with a clock and ID source.
+Follow [packaging](packaging.md) to install Blood 0.0.30, activate it and create the independent consumer. Start from [hello_events](../examples/hello_events/main.blood). Use a stable event key and version, declare unique subscription IDs and pass owned payloads. The caller supplies UTC milliseconds and the ID, or uses `stamp` with a clock and ID source.
 
 1. Open the typed engine and defer `kinetiq.release(move app)`. Validation precedes queue allocation. Start admission once.
 2. For short batches, publish within your capacity, stop and call `serve` to drain. The example deliberately separates admission from draining.

@@ -94,7 +94,7 @@ def main():
         for member in ("pkg/core", "pkg/testing"):
             shutil.copytree(ROOT / member, work / member)
         (work / "workspace.blood").write_text(
-            'Workspace { members: ["pkg/core", "pkg/testing"], toolchain: "0.0.28" }\n')
+            'Workspace { members: ["pkg/core", "pkg/testing"], toolchain: "0.0.30" }\n')
         subprocess.run(["blood", "pkg", "lock"], cwd=work, check=True, timeout=45)
         controls = {pattern: execute(work, pattern) for pattern in sorted({m[-1] for m in MUTATIONS})}
         print(f"{len(controls)} unchanged native controls passed", flush=True)

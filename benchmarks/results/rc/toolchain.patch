@@ -1,0 +1,54 @@
+diff --git b/pkg/rabbitmq/package.lock a/pkg/rabbitmq/package.lock
+index 25ebbd6..1a6d867 100644
+--- b/pkg/rabbitmq/package.lock
++++ a/pkg/rabbitmq/package.lock
+@@ -13,9 +13,9 @@ Lock {
+       name: "tls"
+       url: "https://github.com/anomalyco/blood.git"
+       version: "0.1.0"
+-      ref: "refs/tags/v0.0.30"
+-      commit: "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
+-      hash: "blake3:c13f4fcedee3fb697a130c0b7a02a5f3550895fb3d218006c265e3d5d39fece2"
++      ref: "refs/tags/v0.0.28"
++      commit: "c3b7430d145ebedb7248e0b92a86780d14c8c211"
++      hash: "blake3:e819c8b5ba13c7f8092233cdf04727fa7374ea8a5cf4ad6a2a654943867ce2b1"
+       path: "pkg/tls"
+       caps: [.Fs]
+     }
+@@ -23,9 +23,9 @@ Lock {
+       name: "tls.io"
+       url: "https://github.com/anomalyco/blood.git"
+       version: "0.1.0"
+-      ref: "refs/tags/v0.0.30"
+-      commit: "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
+-      hash: "blake3:17013d8e5ee9376895bd42ffa3ba16ac0db2ae929e3d25e241ecf2b9fae6ba5e"
++      ref: "refs/tags/v0.0.28"
++      commit: "c3b7430d145ebedb7248e0b92a86780d14c8c211"
++      hash: "blake3:4e404bf6519c07ed4a0746f857b697c0511b27ac3f58b47780401f0741fff9e1"
+       path: "pkg/tls/io"
+       deps: ["tls"]
+       caps: [.Fs, .Net]
+diff --git b/scripts/broker-workspace.blood.in a/scripts/broker-workspace.blood.in
+index 766480b..4f5c11a 100644
+--- b/scripts/broker-workspace.blood.in
++++ a/scripts/broker-workspace.blood.in
+@@ -1,6 +1,6 @@
+ Workspace {
+     members: ["pkg/core", "pkg/rabbitmq", "examples/rabbitmq_demo"]
+-    toolchain: "0.0.30"
++    toolchain: "0.0.28"
+     grants: [
+         Grant { source: .Blood, via: ["amqp", "tls.io"], caps: [.Fs, .Net] }
+     ]
+diff --git b/scripts/build-previous.sh a/scripts/build-previous.sh
+index 9997217..2dc7cdf 100755
+--- b/scripts/build-previous.sh
++++ a/scripts/build-previous.sh
+@@ -46,6 +46,6 @@ found = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in Path("pkg/c
+ if found != expected:
+     sys.exit("Comparison sources do not match the original measurements")
+ PY
+-echo 'Workspace { members: ["pkg/core", "sustained"], toolchain: "0.0.30" }' >workspace.blood
++echo 'Workspace { members: ["pkg/core", "sustained"], toolchain: "0.0.28" }' >workspace.blood
+ blood pkg lock
+ blood --frozen build sustained.main --opt 3 -o "$1"

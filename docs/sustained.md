@@ -81,7 +81,7 @@ Allocation counts and bytes use the producer thread. Ratios are computed per pro
 
 ## Reproduce
 
-From the repository root use Blood 0.0.28, Clang 19.1.7, Python 3.10+ and Bash. Smoke mode checks the three current modes at all sizes with 50 ms warm-up and 100 ms measurement. Discard its timings.
+From the repository root use Blood 0.0.30, Clang 19.1.7, Python 3.10+ and Bash. Smoke mode checks the three current modes at all sizes with 50 ms warm-up and 100 ms measurement. Discard its timings.
 
 ```sh
 scripts/sustained.sh --smoke

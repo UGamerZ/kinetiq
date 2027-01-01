@@ -4,7 +4,7 @@ The optional `kinetiq_rabbitmq` Blood package uses AMQP 0-9-1. Run it only with 
 
 ## Run the demo
 
-From the repository root with Blood 0.0.28 and Clang on PATH, run the following on Linux with a local Docker socket at `/var/run/docker.sock`.
+From the repository root with Blood 0.0.30 and Clang on PATH, run the following on Linux with a local Docker socket at `/var/run/docker.sock`.
 
 ```sh
 scripts/broker.sh
@@ -66,7 +66,7 @@ Remote TLS, clusters, broker restart durability and exactly-once processing rema
 
 Run `scripts/broker.sh --bench` with Python 3 installed. The script emits CSV observations and a throughput summary. Each of five independent native processes warms up with ten round trips and measures 100 more on a reused connection to one ephemeral broker. This fixed sample limits disk sync work on the shared test machine. It characterizes a sequential integration path with a tiny typed order payload (one u64, JSON `{"amount":42}`), one publisher, one consumer and one route. Prefetch and the confirm window are both one. Each pull includes a consumer cancellation round trip. Every event must confirm, deliver the correct ID and value, and ACK without redelivery. Any other outcome aborts the run.
 
-At `099da19` all 500 [measured round trips](../benchmarks/results/rc/rabbitmq/roundtrips.csv) completed. Median throughput was 198.83 deliveries/s (181.71–203.03). The median per-run p95 was 2.78 ms to confirmation and 6.48 ms to ACK. This loopback measurement includes the new batch preflight and cancellation checks.
+On Blood 0.0.28 at `099da19` all 500 [measured round trips](../benchmarks/results/rc/rabbitmq/roundtrips.csv) completed. Median throughput was 198.83 deliveries/s (181.71–203.03). The median per-run p95 was 2.78 ms to confirmation and 6.48 ms to ACK. This loopback measurement includes the new batch preflight and cancellation checks.
 
 ### Historical measurements before the new publisher, codec and cancellation checks
 

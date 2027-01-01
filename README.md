@@ -1,6 +1,6 @@
 # Kinetiq
 
-**v0.1.0 · experimental release candidate for Blood 0.0.28**
+**v0.1.0 · experimental release candidate for Blood 0.0.30**
 
 Kinetiq routes typed events to bounded subscriptions. Applications choose how to handle a full queue, what to retry and when to stop. A receipt records which queues accepted each publication. A shutdown report accounts for the deliveries after processing.
 
@@ -8,7 +8,7 @@ Core works offline without a broker, HTTP server or database. The optional [Rabb
 
 ## Run the examples
 
-On Linux x86-64 with Clang 16+ or macOS 15+ on Apple silicon with Xcode command line tools, run from the repository root. See [installation and cloud setup](docs/packaging.md) for CPU requirements and the Debian cloud image.
+On Linux x86-64 with Clang 16+, Linux arm64 with Clang 18+ or macOS 15+ on Apple silicon with Apple Clang 17+ from Xcode command line tools, run from the repository root. See [installation and cloud setup](docs/packaging.md) for CPU requirements and the Debian cloud image.
 
 ```sh
 scripts/install-blood.sh
@@ -27,7 +27,7 @@ For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/ext
 
 ## Install Core from Git
 
-From the root of this checkout, with Blood 0.0.28 on PATH, build a standalone application using the public revision that produced the [candidate measurements](docs/rc-benchmarks.md). The application needs Stdio for its output. Core receives only Clock and Scheduler.
+From the root of this checkout, with Blood 0.0.30 on PATH, build a standalone application using the public revision that produced the [candidate measurements](docs/rc-benchmarks.md). The application needs Stdio for its output. Core receives only Clock and Scheduler.
 
 ```sh
 (
@@ -40,7 +40,7 @@ From the root of this checkout, with Blood 0.0.28 on PATH, build a standalone ap
 Package {
     name: "hello_events"
     entry: "hello_events.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
     caps: [.Stdio, .Scheduler, .Clock]
     deps: [Dep { name: "kinetiq", source: .Git { url: "https://github.com/UGamerZ/kinetiq.git", path: "pkg/core", rev: "099da1915974f429e666725e8b64f964fb0bb94d" }, caps: [.Clock, .Scheduler] }]
 }
@@ -90,7 +90,7 @@ The example fills a finite batch before draining. In a streaming application, fo
 
 ## Performance
 
-The [release candidate run](docs/rc-benchmarks.md) measured completed deliveries over six 20-second trials per payload and mode. Core reached **93.2%, 197.9% and 188.5%** of the raw Channel medians at 64 B, 1 KiB and 16 KiB on this Linux host. At 16 KiB it exceeded the historical Reviewed build by 40.0%. [Where owned copies are released](docs/adr/0009-deferred-destruction.md) affects both allocation costs and scheduling. At 1 KiB p99 increased from 244 to 275 µs versus the previous candidate. Two [short bursts](docs/adr/0010-burst-variance.md) fell below 70% of raw. Results depend on workload and machine. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
+The [previous run on Blood 0.0.28](docs/rc-benchmarks.md) measured completed deliveries over six 20-second trials per payload and mode. Core reached **93.2%, 197.9% and 188.5%** of the raw Channel medians at 64 B, 1 KiB and 16 KiB on this Linux host. At 16 KiB it exceeded the historical Reviewed build by 40.0%. [Where owned copies are released](docs/adr/0009-deferred-destruction.md) affects both allocation costs and scheduling. At 1 KiB p99 increased from 244 to 275 µs versus the previous candidate. Two [short bursts](docs/adr/0010-burst-variance.md) fell below 70% of raw. Results depend on workload and machine. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
 
 ## Development
 
