@@ -125,6 +125,7 @@
     "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53092957206"
   },
   "ci": {
+    "triggers": "Development continues on dev. Core and RabbitMQ run manually or through Release checks. Only the v0.1.0 tag starts Release checks automatically.",
     "measured_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53105157700",
     "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53105157709"
   },

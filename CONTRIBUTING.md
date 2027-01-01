@@ -12,7 +12,9 @@ scripts/bench.sh --smoke
 scripts/sustained.sh --smoke
 ```
 
-See [test coverage](docs/testing.md) for the fault injection and guard runs. For lifecycle changes, also run [native heap stress](docs/stress.md) on Linux and the [bounded admission model](model/README.md). The release workflow runs on manual dispatch and on a push of the framework tag. It invokes both Core and broker checks and validates the release materials. It cannot publish or issue a tag.
+See [test coverage](docs/testing.md) for the fault injection and guard runs. For lifecycle changes, also run [native heap stress](docs/stress.md) on Linux and the [bounded admission model](model/README.md).
+
+Use `dev` for development and run checks locally. Branch pushes and pull requests have no automatic checks in this configuration. Before a release, choose **Actions → Release checks → Run workflow** and select the branch to verify. This runs Core, RabbitMQ and the release materials check. For a narrower check, run **Core** or **RabbitMQ** manually. Pushing the `v0.1.0` tag triggers the release checks, including installation from that tag. These workflows cannot create tags, publish or deploy.
 
 Keep Core free of unsafe code, FFI, network dependencies and ambient application state. Validate configuration before admitting events. Test each observable result, including overload, cancellation and secondary errors. Use fresh native runs for races. Provide both workload parameters and raw data for performance changes.
 

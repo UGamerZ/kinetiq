@@ -1,8 +1,5 @@
 name: RabbitMQ
 on:
-  push:
-    branches: ['**']
-  pull_request:
   workflow_dispatch:
   workflow_call:
 
