@@ -10,8 +10,18 @@ priv fn orders() -> kinetiq_rabbitmq.Subscription {
     }
 }
 
+// A producer controls the ID. Never let a newline or a terminal escape
+// turn one example receipt into an extra log entry.
+priv fn display_id(id: str) -> str {
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '-' && c != '_' && c != '.' { return "[redacted]" }
+    }
+    id.clone()
+}
+
 priv fn bill(event: kinetiq.Envelope<Order>, subscription: str, attempt: u64) -> kinetiq.Outcome needs { std.sys.Stdio } {
-    if (try std.sys.Stdio.write_out("handling ${event.event_id} for $subscription, attempt $attempt\n")).is_err() { return .Cancelled }
+    if (try std.sys.Stdio.write_out("handling ${display_id(event.event_id)} for $subscription, attempt $attempt\n")).is_err() { return .Cancelled }
     if event.payload.amount == 42 { .Success } else { .Permanent("invalid amount") }
 }
 

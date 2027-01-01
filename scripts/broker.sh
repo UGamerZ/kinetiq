@@ -50,9 +50,9 @@ if [[ ${1:-} == --bench ]]; then
     exit 0
 fi
 blood --frozen test --engine vm --timeout 60 --tag pure pkg/rabbitmq 2>&1 | tee pure.log
-grep -Eq 'executed=9 passed=9 failed=0 skipped=0 refused=0' pure.log
+grep -Eq 'executed=13 passed=13 failed=0 skipped=0 refused=0' pure.log
 blood --frozen test --engine native --timeout 60 pkg/rabbitmq 2>&1 | tee tests.log
-grep -Eq 'executed=23 passed=23 failed=0 skipped=0 refused=0' tests.log
+grep -Eq 'executed=36 passed=36 failed=0 skipped=0 refused=0' tests.log
 
 # Check the actual queue type and durability on this image. The healthy retry
 # destination retains two failures. Recreating the missing DLQ recovers none.
@@ -64,6 +64,8 @@ check_dead_letters() {
                 ready["kinetiq.q.retry"] = ready["kinetiq.q.audit_dlx"] = 0
                 ready["kinetiq.dead.retry"] = 2
                 ready["kinetiq.dead.audit_dlx"] = 0
+                ready["kinetiq.q.unicode"] = 0
+                ready["kinetiq.dead.unicode"] = 2
             }
             $1 in ready {
                 print
@@ -80,6 +82,13 @@ check_dead_letters
 ./demo consume | tee received
 grep -q 'handling order-basic for billing, attempt 1' received
 grep -q 'generation=1 redelivered=false Disposition.Acked' received
+
+# The wire identity stays opaque even when unsuitable for a terminal.
+./demo publish $'order-unsafe\nforged\033[2J'
+./demo consume | tee escaped
+grep -Fxq 'handling [redacted] for billing, attempt 1' escaped
+grep -Fxq 'generation=1 redelivered=false Disposition.Acked' escaped
+[[ $(wc -l <escaped) -eq 2 ]]
 
 # Wait for the actual delivery or confirm-channel marker before fault injection.
 start_waiting() {

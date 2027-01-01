@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-15, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -27,8 +27,8 @@ jobs:
           fetch-depth: 0
       - name: Install Blood 0.0.28
         run: |
-          case "$RUNNER_OS:$(uname -sm)" in
-            "Linux:Linux x86_64"|"macOS:Darwin arm64") uname -sm ;;
+          case "${{ matrix.os }}:$(uname -sm)" in
+            "ubuntu-24.04:Linux x86_64"|"macos-15:Darwin arm64"|"ubuntu-24.04-arm:Linux aarch64") uname -sm ;;
             *) echo "Unexpected runner on $RUNNER_OS: $(uname -sm)" >&2; exit 1 ;;
           esac
           clang --version

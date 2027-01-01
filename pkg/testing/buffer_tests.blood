@@ -1,0 +1,102 @@
+namespace kinetiq_testing
+
+priv fn packet(seq: u64, bytes: u64) -> kinetiq.Envelope<Vec<u8>> {
+    kinetiq.Envelope {
+        key: key(), event_id: "order-$seq", timestamp_ms: seq,
+        payload: Vec.filled<u8>(bytes, seq.to_u8())
+    }
+}
+
+priv fn submit_packet(e: kinetiq.Engine<Vec<u8>>, seq: u64, bytes: u64) needs { kinetiq.Hooks } {
+    let event = packet(seq, bytes)
+    assert e.try_publish(event).status == .Accepted
+    // The worker must always see its own copy.
+    event.payload[0] = 255
+    event.payload[bytes - 1] = 255
+}
+
+priv fn check_packet(event: kinetiq.Envelope<Vec<u8>>) {
+    let seq = event.timestamp_ms
+    assert event.event_id == "order-$seq"
+    assert event.payload[0] == seq.to_u8()
+    assert event.payload[event.payload.len() - 1] == seq.to_u8()
+}
+
+@tag("buffers")
+test "T04 T11 completed large copies do not consume pending capacity" {
+    provide { PauseAt(kinetiq.Stage.Started), std.tasks.PoolTasks } {
+        let e = kinetiq.open<Vec<u8>>([config("files")], kinetiq.Limits { pending: 8 })?
+        defer kinetiq.release(move e)
+        assert e.start() == .Started
+        for i in 2..9 { submit_packet(e, i, 16384) }
+        submit_packet(e, 1, 16384)
+        scope {
+            let job = fork {
+                kinetiq.serve(e) { event, _, attempt =>
+                    check_packet(event)
+                    if event.timestamp_ms == 1 && attempt == 1 {
+                        kinetiq.Outcome.Retryable("again")
+                    } else { kinetiq.Outcome.Success }
+                }
+            }
+            let paused = Pause.arrived()
+            let snapshot = e.metrics("files") ?? kinetiq.Counters {}
+            for i in 9..16 { submit_packet(e, i, if i % 2 == 0 { 1 } else { 16384 }) }
+            let refused = e.try_publish(packet(16, 16384))
+            let stopped = e.stop()
+            Pause.resume()
+            let r = std.tasks.Task.join_ok(move job)
+            assert paused && stopped
+            assert snapshot.completed == 7 && snapshot.queued == 0 && snapshot.in_flight == 1
+            assert refused.targets[0].status == .Full
+            check_terminal(r)
+            assert r.completed == 15 && r.rejected == 1 && r.retries == 1
+            assert r.attempts == 16 && r.observer_errors == 0
+        }
+    }
+}
+
+priv fn send_mixed(e: kinetiq.Engine<Vec<u8>>, base: u64) needs { kinetiq.Hooks } {
+    for i in 0..32 {
+        let len: u64 = match i % 4 { 0 => 1, 1 => 1023, 2 => 1024, _ => 16384 }
+        submit_packet(e, base + i, len)
+    }
+}
+
+@tag("buffers")
+test "T02 T11 concurrent publishers preserve each copy across route workers" {
+    provide { kinetiq.Noop, std.tasks.PoolTasks } {
+        let a = config("a")
+        let b = config("b")
+        a.concurrency = 2
+        b.concurrency = 2
+        let e = kinetiq.open<Vec<u8>>([a, b], kinetiq.Limits { pending: 128 })?
+        defer kinetiq.release(move e)
+        assert e.start() == .Started
+        let seen = std.sync.Mutex.new(Vec.filled(128, 0u64))
+        scope {
+            let job = fork {
+                kinetiq.serve(e) { event, id, attempt =>
+                    check_packet(event)
+                    let index = event.timestamp_ms + if id == "a" { 0 } else { 64 }
+                    seen.with { mut counts => counts[index] += 1 }
+                    if event.timestamp_ms % 5 == 0 && attempt == 1 {
+                        kinetiq.Outcome.Retryable("once")
+                    } else { kinetiq.Outcome.Success }
+                }
+            }
+            let left = fork { send_mixed(e, 0) }
+            send_mixed(e, 32)
+            std.tasks.Task.join_ok(move left)
+            assert e.stop()
+            let r = std.tasks.Task.join_ok(move job)
+            check_terminal(r)
+            assert r.completed == 128 && r.retries == 26 && r.attempts == 154
+            assert r.rejected == 0
+        }
+        let counts = std.sync.Mutex.into_inner(move seen)
+        for i in 0..128 {
+            assert counts[i] == if i % 64 % 5 == 0 { 2 } else { 1 }
+        }
+    }
+}

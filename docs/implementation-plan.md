@@ -8,6 +8,7 @@
 - [x] C / local package — build a standalone Git dependency from a fresh shallow clone and verify the resolved commit and grants.
 - [x] C / release matrix — run hosted CI including Apple silicon and validate upstream HTTPS installation on the reviewed revision.
 - [x] D / M6 ← M4 — SP-07 and T16, ship adapter only if all nine broker scenarios pass.
+- [x] Owner decision — keep the release candidate. Defer license adoption, the public tag and publication.
 - [ ] E — complete release acceptance with the hosted matrix, actual tag import, license decision and owner sign-off.
 
 These checkpoints track local implementation and review. The first [Core run](https://github.com/UGamerZ/kinetiq/actions/runs/53030098420) passed the HTTPS consumer on both platforms but failed at cold model setup. [RabbitMQ](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed. The [rerun](https://github.com/UGamerZ/kinetiq/actions/runs/53032391147) passed on Linux x86-64 and macOS arm64 after the lock-preserving fetch fix. The [expanded matrix](https://github.com/UGamerZ/kinetiq/actions/runs/53033173921) and [23 native broker cases](https://github.com/UGamerZ/kinetiq/actions/runs/53033173823) passed on the [measured revision](acceptance-benchmarks.md). See [release acceptance](release-notes.md).

@@ -21,7 +21,7 @@ The first upstream run refused four tests while Clang was unavailable. With Clan
 
 ## T16 evidence
 
-The [hosted RabbitMQ run on 64cc3de](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed eight native Blood tests plus the process checks. The [next hosted run](https://github.com/UGamerZ/kinetiq/actions/runs/53032391154) also checked removal of the dead-letter destination. The expanded suite adds [nine pure contracts and five broker scenarios](../../pkg/rabbitmq/boundary_tests.blood). All 23 native tests, 9 VM tests and the process checks passed locally using `scripts/broker.sh` on Linux x86_64 with Blood 0.0.28, Docker 29.9.2 and RabbitMQ 4.4.2. The nine acceptance criteria below span both the native suite and the process checks.
+The [hosted RabbitMQ run on 64cc3de](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed eight native Blood tests plus the process checks. The [next hosted run](https://github.com/UGamerZ/kinetiq/actions/runs/53032391154) also checked removal of the dead-letter destination. A later expansion added [nine pure contracts and five broker scenarios](../../pkg/rabbitmq/boundary_tests.blood). At that point, 23 native tests, 9 VM tests and the process checks passed locally using `scripts/broker.sh` on Linux x86_64 with Blood 0.0.28, Docker 29.9.2 and RabbitMQ 4.4.2. The table records those nine acceptance results.
 
 | §6.4 | Local result | Evidence |
 |---|---|---|
@@ -35,6 +35,26 @@ The [hosted RabbitMQ run on 64cc3de](https://github.com/UGamerZ/kinetiq/actions/
 | 8 | Passed | Malformed JSON, excess bytes, unknown key, wire version, extra fields, schema version and mismatched message ID produce seven DLQ entries and zero handler calls. Assert the exact failure class with otherwise valid properties. |
 | 9 | Passed | The script stages a new workspace, verifies three locked dependencies, checks, lints, builds and runs against a new disposable broker. |
 
+The current [harness](../../scripts/broker.sh) requires 13 pure cases on the VM and 36 native cases, including those same 13, followed by separate process checks. The additional cases cover three publisher scenarios, four cancellation scenarios and six codec scenarios. Four of the codec cases are pure. The earlier runs document their own revisions only.
+
+## Resolving a partial confirm window
+
+An error from a batch wait used to discard evidence for earlier publications. In the pinned [AMQP client](https://github.com/infinitytmbots/amqp.blood/blob/bc7b6aa00649a130ac9950269734cf713ec6d738/publish.blood), unsettled tags and individual answers remain available after channel failure. A mandatory return precedes the corresponding broker confirmation. The [publisher](../../pkg/rabbitmq/publisher.blood) therefore snapshots outstanding tags **before** draining returns on a failed wait. An ACK arriving later cannot promote a message to `Confirmed` after its return could have been missed. The adapter queries individual results only for tags already settled at that snapshot.
+
+An exclusive channel owns the window. A return must match an attempted position, the AMQP message ID and the exact body. That allows repeated IDs and a returned message whose send timed out before the client handed back a tag. Keep matched returns even if another return is malformed. Leave the remaining attempted positions unresolved in that case. If reading returns fails, the adapter cannot rule out a mandatory return and withholds all positive confirmations. Unattempted items stay `Rejected`. No error path republishes. Holding up to 64 bodies of up to 1 MiB each for comparison adds to the memory already used by inputs and the AMQP client.
+
+The [publisher tests](../../pkg/rabbitmq/publisher_tests.blood) change a binding and delete the exchange on a disposable broker. The final publish triggers a real channel close. The resolver preserves an earlier return, ACK and NACK, reports the last attempted item as `Unknown` and keeps an unsent item `Rejected`. A separate test uses real returns with mismatched metadata or bytes and deliberately omits the final tag when calling the resolver. It models that missing tag without forcing a socket timeout at a specific byte. The process check separately suspends the broker and observes an uncertain publication reaching a queue.
+
+The client allows an unlimited operation timeout. Both `publish_configured` and `receive` require positive connection and operation timeouts before connecting. Invalid timeouts produce `TransportError.Malformed` for configured publishing and `amqp.Error.Config` for recovery pulls. Applications supplying an existing connection retain control of its deadlines.
+
+## Wire identity and display
+
+The default JSON reader can replace an unpaired surrogate with U+FFFD, changing an ID or payload. The [codec](../../pkg/rabbitmq/codec.blood) rejects unpaired escapes and trailing JSON values. It also decodes each outgoing body as the declared type before the first send in a window. Blood can serialize a non-finite float as `null`. A required number then fails preflight, while an optional value may accept `null`. This extra decode checks type compatibility and costs work on every publication. It cannot guarantee value equality for every application type.
+
+The [codec tests](../../pkg/rabbitmq/unicode_tests.blood) distinguish valid surrogate pairs and literal replacement characters from malformed escapes. The broker check expects two malformed messages to reach `kinetiq.dead.unicode` without a handler call and a valid third message to be acknowledged. The harness checks queue depths after the native tests and after process faults. Another test puts a non-finite required number last in a batch and verifies the queue remains empty.
+
+The [demo](../../examples/rabbitmq_demo/main.blood) displays only IDs containing ASCII letters, digits, dots, underscores and hyphens. The process check publishes an ID containing a newline and terminal escape and expects exactly two consumer output lines, with `[redacted]` in the handler line. This policy changes only the demo's display. Applications remain responsible for safe logging.
+
 ## Missing dead-letter destination
 
 The [integration test](../../pkg/rabbitmq/integration_tests.blood) confirms publication of one event to `kinetiq.q.audit_dlx`. Each pull declares the destination before receiving the event, so the test deletes its own empty `kinetiq.dead.audit_dlx` inside the handler. The handler returns a permanent failure. The adapter reports `Nacked` after a single attempt. Recreating the destination leaves both queues empty.
@@ -46,6 +66,12 @@ The [integration test](../../pkg/rabbitmq/integration_tests.blood) confirms publ
 A regression test reproduced unintended redelivery with eight messages and a prefetch of eight. The old pull processed one, closed its channel and returned the remaining unhandled items. The second pull failed the assertion that its message was new. Even with a prefetch of one, settling a message can grant the broker fresh credit before the channel closes.
 
 Keep the larger credit for long-lived consumers. A scoped pull grants just one credit, waits for the broker to cancel the consumer and only then processes and settles the delivery on the still-open channel. If a message raced the timeout, the cancelled stream can contain at most that one buffered item. The regression test now observes one NACK, seven ACKs, no incidental redeliveries, an empty pull and no remaining consumers. This choice adds a round trip per pull but avoids requeuing unrelated work.
+
+## Cooperative cancellation
+
+Cancelling a Blood scope and cancelling an AMQP consumer serve different purposes. The former asks the application to stop. The latter stops the broker delivering more messages on this subscription. The [pull implementation](../../pkg/rabbitmq/consumer.blood) checks scope cancellation before opening a channel or reconnecting, before each handler attempt, after the handler returns and immediately before ACK or NACK. A cancellation-aware wait covers both local retry and reconnect delays. Even a zero delay goes back through the cancellation check.
+
+The [live checks](../../pkg/rabbitmq/cancellation_tests.blood) leave a pre-cancelled pull's first delivery untouched. They also request cancellation during an immediate retry, around an eight-second retry wait and as the handler returns success, permanent failure or exhausted retry. A fresh consumer verifies the original message is redelivered after cancellation of an active delivery. The wait test schedules cancellation 50 ms after the handler signals entry and requires completion within seven seconds. It does not establish the exact instruction where cancellation landed. Cancellation cannot undo an external effect or retract a settlement that has already started. Network cancellation may surface as an AMQP error.
 
 ## Recovery boundaries
 

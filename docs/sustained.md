@@ -88,13 +88,13 @@ scripts/sustained.sh --smoke
 scripts/sustained.sh --warmup 5 --seconds 20 --runs 5 --bytes 64 1024 16384 --output measurements/live
 ```
 
-The second command runs 45 processes with no historical builds. For the **complete** Linux comparison, use the following command instead. It requires GNU patch, taskset and local Docker for the final RabbitMQ run. Pick two available CPUs on the host and an unused output directory. Allow at least 31 min 15 s for the live windows plus compilation, bursts and broker work.
+The second command runs 45 processes with no historical builds. For the **complete** Linux comparison, use the following command instead. It requires GNU patch, taskset and local Docker for the final RabbitMQ run. Pick two available CPUs on the host and an unused output directory. Allow at least 45 minutes for the live windows plus compilation, bursts and broker work.
 
 ```sh
 KINETIQ_CPUS=3,4 scripts/serial.sh measurements/serial
 ```
 
-[The runner](../scripts/serial.sh) builds two older Core versions in temporary workspaces. [The first patch](../benchmarks/results/serial/reviewed-core.patch) reconstructs Reviewed and removes the unavailable Reuse branch from the old executable. [The second patch](../benchmarks/results/live/previous-core.patch) reconstructs Original. The helper verifies the non-test Core file sets and SHA-256 digests against their historical metadata. The common workload and all checks remain the same. Source digests replace the commit ID because the measurements preceded the first commit. The runner records executable hashes too.
+[The runner](../scripts/serial.sh) builds three older Core versions in temporary workspaces. The [acceptance patch](../benchmarks/results/acceptance/restore.patch) recovers the prior candidate measured at `1b1ed80` and shipped in the `e6e7dca` candidate. Six trials per payload rotate Raw, Original, Reviewed, Prior, Core and Reuse so each occupies each position once. All 108 child processes get five seconds of warm-up and twenty measured seconds. The older series below used five modes and five trials. [The first patch](../benchmarks/results/serial/reviewed-core.patch) reconstructs Reviewed and removes the unavailable Reuse branch from the old executable. [The second patch](../benchmarks/results/live/previous-core.patch) reconstructs Original. The helper verifies the non-test Core file sets and SHA-256 digests against their historical metadata. The common workload and all checks remain the same. The first series used source digests in place of a commit ID because it preceded the first commit. The runner records executable hashes too.
 
 The host was a Linux x86-64 Xeon Platinum 8573C with five visible logical CPUs and four CPUs of quota. All live processes used CPUs 3 and 4 with BLOOD_THREADS=2. The serial script then ran the burst matrix with BLOOD_THREADS=4 and the broker benchmark with the same client affinity as the live run. The raw files and environment metadata live under [serial](../benchmarks/results/serial).
 

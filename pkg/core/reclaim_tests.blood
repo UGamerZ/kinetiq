@@ -1,0 +1,117 @@
+namespace kinetiq
+
+// Pause the only worker on its last item. All earlier deliveries have
+// finished, so the number of deferred drops can be inspected without races.
+priv fn check_reclamation(bytes: u64, expected: u64) needs { std.tasks.Tasks, Hooks } fails { ConfigError } {
+    let route = Subscription { id: "store", key: EventKey { name: "tests.copy", version: 1 } }
+    let e = open<Vec<u8>>([route.clone()], Limits { pending: 8 })?
+    defer release(move e)
+    assert e.start() == .Started
+    for i in 0..8 {
+        let event = Envelope {
+            key: route.key.clone(), timestamp_ms: i, event_id: "owned-$i", payload: Vec.filled<u8>(bytes, i.to_u8())
+        }
+        assert e.try_publish(event).status == .Accepted
+    }
+    let reached = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move reached)
+    let resume = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move resume)
+    scope {
+        let job = fork {
+            serve(e) { item, _, _ =>
+                if item.timestamp_ms == 7 {
+                    reached.notify_all()
+                    assert resume.wait_timeout(5000000000)
+                }
+                Outcome.Success
+            }
+        }
+        let entered = reached.wait_timeout(2000000000)
+        let pending = e.returned.len()
+        let accepted = e.try_publish(Envelope {
+            key: route.key.clone(), timestamp_ms: 8, event_id: "last", payload: Vec.filled<u8>(bytes, 8)
+        }).status
+        let after = e.returned.len()
+        let stopped = e.stop()
+        resume.notify_all()
+        let r = std.tasks.Task.join_ok(move job)
+        assert entered && stopped && accepted == .Accepted
+        assert pending == expected
+        assert after == if expected == 0 { 0 } else { expected - 1 }
+        assert r.completed == 9 && r.not_drained == 0 && r.phase == .Stopped
+        assert e.returned.len() == 0
+    }
+}
+
+@tag("buffers")
+test "T11 large settled copies stay bounded and are drained at shutdown" {
+    provide { Noop, std.tasks.PoolTasks } {
+        check_reclamation(16384, 4)?
+    }
+}
+
+@tag("buffers")
+test "T11 small copies bypass deferred destruction" {
+    provide { Noop, std.tasks.PoolTasks } {
+        check_reclamation(64, 0)?
+    }
+}
+
+@tag("buffers")
+test "T11 very large copies bypass deferred destruction" {
+    provide { Noop, std.tasks.PoolTasks } {
+        check_reclamation(1048577, 0)?
+    }
+}
+
+@tag("buffers")
+test "T11 a single pending slot also bounds the return channel" {
+    let route = Subscription { id: "store", key: EventKey { name: "tests.copy", version: 1 } }
+    let e = open<u64>([route.clone()], Limits { pending: 1 })?
+    defer release(move e)
+    // Probe only the private storage capacity, without submitting work.
+    let item = Envelope { key: route.key.clone(), timestamp_ms: 0, event_id: "probe", payload: 1u64 }
+    assert e.returned.try_send(item.clone()).is_ok()
+    assert e.returned.try_send(move item).is_err()
+    assert e.returned.try_recv().is_ok() && e.returned.len() == 0
+}
+
+@tag("buffers")
+test "T08 T11 cancellation drains settled copies and queued work" {
+    provide { Noop, std.tasks.PoolTasks } {
+        let route = Subscription { id: "store", key: EventKey { name: "tests.copy", version: 1 } }
+        let e = open<Vec<u8>>([route.clone()], Limits { pending: 3 })?
+        defer release(move e)
+        assert e.start() == .Started
+        for i in 0..3 {
+            let event = Envelope {
+                key: route.key.clone(), timestamp_ms: i, event_id: "owned-$i", payload: Vec.filled<u8>(16384, i.to_u8())
+            }
+            assert e.try_publish(event).status == .Accepted
+        }
+        let entered = std.sync.WaitFlag.new()
+        defer std.sync.WaitFlag.close(move entered)
+        let gate = std.sync.WaitFlag.new()
+        defer std.sync.WaitFlag.close(move gate)
+        scope {
+            let job = fork {
+                serve(e) { item, _, _ =>
+                    if item.timestamp_ms == 1 {
+                        entered.notify_all()
+                        let _ = gate.wait_cancel(.Some(5000000000))
+                    }
+                    Outcome.Success
+                }
+            }
+            let paused = entered.wait_timeout(2000000000)
+            let retained = e.returned.len()
+            std.tasks.Task.cancel(move job)
+            assert paused && retained == 1
+        }
+        let r = e.report()
+        assert r.phase == .Stopped && r.not_drained == 0 && r.completed == 1
+        assert r.attempts == 2 && r.cancelled == 2 && r.failed == 0
+        assert e.returned.len() == 0 && e.queues[0].len() == 0
+    }
+}

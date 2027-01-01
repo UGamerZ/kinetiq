@@ -17,12 +17,13 @@ export BLOOD_JOBS=1
 export BLOOD_NO_VERDICT_CACHE=1
 scripts/build-previous.sh --original "$tmp/original"
 scripts/build-previous.sh "$tmp/reviewed"
+scripts/build-previous.sh --prior "$tmp/prior"
 blood --frozen build sustained.main --opt 3 -o "$tmp/current"
 blood --frozen build benchmarks.main --opt 3 -o "$tmp/bursts"
 
 for size in 64 1024 16384; do
     BLOOD_THREADS=2 taskset -c "$pair" python3 sustained/measure.py "$tmp/current" \
-        --before "$tmp/reviewed" --original "$tmp/original" --bytes "$size" --output "$out/live/$size"
+        --runs 6 --prior "$tmp/prior" --before "$tmp/reviewed" --original "$tmp/original" --bytes "$size" --output "$out/live/$size"
 done
 
 BLOOD_THREADS=4 python3 benchmarks/measure.py "$tmp/bursts" --output "$out/bursts"

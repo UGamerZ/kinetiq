@@ -9,6 +9,14 @@
 - Added the optional RabbitMQ transport with strict envelopes, bounded confirms, manual settlement, dead lettering and reconnection.
 - Added runnable fan-out, two-stage order and telemetry examples, a private two-process broker demo and Linux/macOS CI.
 
+### Candidate review
+
+- Added bounded publisher-side reclamation of settled copies and verification under concurrent publication, shutdown and cancellation.
+- Preserved individual RabbitMQ returns and resolved confirms when a batch is interrupted. Refused disabled connection and RPC timeouts.
+- Stopped retrying deliveries after scope cancellation and made backoff interruptible. Added redelivery tests on a real broker.
+- Rejected invalid surrogate escapes and non-decodable typed JSON before sending the first batch item. Redacted unsafe event IDs in the demo.
+- Added Linux arm64 CI and the previous candidate as a fourth executable in the full performance comparison.
+
 ### Serial validation
 
 - Added cross-engine topology checks, caller-owned publication results and independent worker counters.

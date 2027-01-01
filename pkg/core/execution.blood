@@ -79,11 +79,14 @@ priv fn worker<T: std.Portable + std.Shareable>(e: Engine<T>, i: u64,
             break
         }
         let item = try e.queues[i].recv()
-        let .Ok(event) = move item else {
+        let .Ok(delivery) = move item else {
             if std.tasks.scope_cancelled() { let _ = e.stop() }
             break
         }
-        execute(e, i, event, handler)
+        execute(e, i, delivery.event, handler)
+        // Never wait for another publisher. A full return channel gives
+        // ownership back in the error, which is dropped here on the worker.
+        if delivery.large { let _ = e.returned.try_send(move delivery.event) }
     }
 }
 
@@ -124,9 +127,9 @@ pub fn serve<T: std.Portable + std.Shareable>(e: Engine<T>,
     let _ = e.stop()
     for i in 0..e.configs.len() {
         loop {
-            let .Ok(event) = e.queues[i].try_recv() else { break }
+            let .Ok(delivery) = e.queues[i].try_recv() else { break }
             let _ = e.takes[i].fetch_add(1, .Release)
-            notify(e, i, .Cancelled, event.event_id, 0)
+            notify(e, i, .Cancelled, delivery.event.event_id, 0)
             e.progress.with { mut s =>
                 s.settled += 1
                 s.metrics[i].cancelled += 1
@@ -134,6 +137,8 @@ pub fn serve<T: std.Portable + std.Shareable>(e: Engine<T>,
         }
         notify(e, i, .Shutdown, "", 0)
     }
+    // All workers have joined. No deferred copy can outlive Stopped.
+    while e.returned.try_recv().is_ok() { () }
     e.state.with { mut s =>
         s.finished_ns = std.perf.now_ns()
         s.phase = .Stopped

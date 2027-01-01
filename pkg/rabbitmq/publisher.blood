@@ -53,24 +53,49 @@ pub fn send<T: std.Json + std.Clone>(
             .Err(_) => break,
         }
     }
-    let nacks: Vec<u64> = match move (try ch.wait_for_confirms()) {
-        .Ok(_) => [],
-        .Err(.Nacked(refused)) => refused,
-        .Err(_) => return statuses,
+    resolve_window(ch, events, bodies, tags, move statuses)
+}
+
+priv fn resolve_window<T>(ch: amqp.Channel, events: [kinetiq.Envelope<T>], bodies: Vec<str>,
+    tags: Vec<u64>, move statuses: Vec<kinetiq.Confirmation>) -> Vec<kinetiq.Confirmation> needs { amqp.Io } {
+    // Capture outstanding tags before draining Basic.Return. A newer ACK
+    // cannot be trusted until its preceding mandatory return has been read.
+    let nacks: Option<Vec<u64>> = match move (try ch.wait_for_confirms()) {
+        .Ok(_) => .Some([]),
+        .Err(.Nacked(refused)) => .Some(refused),
+        .Err(_) => .None,
     }
+    let pending = if nacks.is_none() { ch.unconfirmed() } else { [] }
     let .Ok(returns) = move (try ch.take_returns()) else { return statuses }
+    let ambiguous = false
     for back in returns {
-        let matched = for i in 0..tags.len() {
-            if back.properties.correlation_id == .Some("$i") && back.properties.message_id == .Some(events[i].event_id.clone()) {
-                statuses[i] = .Unroutable
-                break true
-            }
-        } else { false }
-        // An unattributed return makes the remaining successes ambiguous.
-        if !matched { return statuses }
+        // A send timeout can leave a message on the wire without giving
+        // us its tag. Only attempted positions can receive a return.
+        let index = back.properties.correlation_id ?? ""
+        let i = std.num.parse_u64(index) ?? events.len()
+        if i >= events.len() || index != "$i" || statuses[i] != .Unknown ||
+            back.properties.message_id != .Some(events[i].event_id.clone()) ||
+            !std.bytes.eq(back.body, bodies[i]) {
+            ambiguous = true
+            continue
+        }
+        statuses[i] = .Unroutable
     }
+    // Keep every attributable return, even if an earlier one was malformed.
+    if ambiguous { return statuses }
     for i in 0..tags.len() {
-        if statuses[i] != .Unroutable { statuses[i] = if nacks.contains(tags[i]) { .Rejected } else { .Confirmed } }
+        if statuses[i] == .Unroutable || pending.contains(tags[i]) { continue }
+        if nacks is .Some(refused) {
+            statuses[i] = if refused.contains(tags[i]) { .Rejected } else { .Confirmed }
+        } else {
+            // The client preserves individual answers after a channel failure.
+            // Query only settled tags, never start another wait for a missing ACK.
+            statuses[i] = match (try ch.wait_for_confirm(tags[i])) {
+                .Ok(_) => .Confirmed,
+                .Err(.Nacked(_)) => .Rejected,
+                .Err(_) => .Unknown,
+            }
+        }
     }
     statuses
 }
@@ -88,6 +113,7 @@ pub fn publish_configured<T: std.Json + std.Clone>(
     config: Option<amqp.Config>, route: Route, event: kinetiq.Envelope<T>
 ) -> kinetiq.Confirmation needs { amqp.Io } fails { kinetiq.TransportError } {
     let .Some(options) = config else { fail .Unavailable }
+    if options.timeout_ms == 0 || options.connection_timeout_ms == 0 { fail .Malformed }
     let conn = amqp.Connection.connect_with(options) catch { _ => fail .Unavailable }
     defer conn.close()
     publish(conn, route, event) catch {

@@ -1,0 +1,1027 @@
+diff --git b/examples/rabbitmq_demo/main.blood a/examples/rabbitmq_demo/main.blood
+index b2d3898..4b11942 100644
+--- b/examples/rabbitmq_demo/main.blood
++++ a/examples/rabbitmq_demo/main.blood
+@@ -10,18 +10,8 @@ priv fn orders() -> kinetiq_rabbitmq.Subscription {
+     }
+ }
+ 
+-// A producer controls the ID. Never let a newline or a terminal escape
+-// turn one example receipt into an extra log entry.
+-priv fn display_id(id: str) -> str {
+-    for i in 0..id.len() {
+-        let c = id.byte(i)
+-        if !std.text.is_ascii_alnum(c) && c != '-' && c != '_' && c != '.' { return "[redacted]" }
+-    }
+-    id.clone()
+-}
+-
+ priv fn bill(event: kinetiq.Envelope<Order>, subscription: str, attempt: u64) -> kinetiq.Outcome needs { std.sys.Stdio } {
+-    if (try std.sys.Stdio.write_out("handling ${display_id(event.event_id)} for $subscription, attempt $attempt\n")).is_err() { return .Cancelled }
++    if (try std.sys.Stdio.write_out("handling ${event.event_id} for $subscription, attempt $attempt\n")).is_err() { return .Cancelled }
+     if event.payload.amount == 42 { .Success } else { .Permanent("invalid amount") }
+ }
+ 
+diff --git b/pkg/core/execution.blood a/pkg/core/execution.blood
+index 06d94d1..1490496 100644
+--- b/pkg/core/execution.blood
++++ a/pkg/core/execution.blood
+@@ -79,14 +79,11 @@ priv fn worker<T: std.Portable + std.Shareable>(e: Engine<T>, i: u64,
+             break
+         }
+         let item = try e.queues[i].recv()
+-        let .Ok(delivery) = move item else {
++        let .Ok(event) = move item else {
+             if std.tasks.scope_cancelled() { let _ = e.stop() }
+             break
+         }
+-        execute(e, i, delivery.event, handler)
+-        // Never wait for another publisher. A full return channel gives
+-        // ownership back in the error, which is dropped here on the worker.
+-        if delivery.large { let _ = e.returned.try_send(move delivery.event) }
++        execute(e, i, event, handler)
+     }
+ }
+ 
+@@ -127,9 +124,9 @@ pub fn serve<T: std.Portable + std.Shareable>(e: Engine<T>,
+     let _ = e.stop()
+     for i in 0..e.configs.len() {
+         loop {
+-            let .Ok(delivery) = e.queues[i].try_recv() else { break }
++            let .Ok(event) = e.queues[i].try_recv() else { break }
+             let _ = e.takes[i].fetch_add(1, .Release)
+-            notify(e, i, .Cancelled, delivery.event.event_id, 0)
++            notify(e, i, .Cancelled, event.event_id, 0)
+             e.progress.with { mut s =>
+                 s.settled += 1
+                 s.metrics[i].cancelled += 1
+@@ -137,8 +134,6 @@ pub fn serve<T: std.Portable + std.Shareable>(e: Engine<T>,
+         }
+         notify(e, i, .Shutdown, "", 0)
+     }
+-    // All workers have joined. No deferred copy can outlive Stopped.
+-    while e.returned.try_recv().is_ok() { () }
+     e.state.with { mut s =>
+         s.finished_ns = std.perf.now_ns()
+         s.phase = .Stopped
+diff --git b/pkg/core/local.blood a/pkg/core/local.blood
+index d648f07..cb1d260 100644
+--- b/pkg/core/local.blood
++++ a/pkg/core/local.blood
+@@ -9,15 +9,11 @@ priv struct Offers {
+     known_taken: u64 = 0
+ }
+ 
+-// Separate publisher and worker writes on machines with 64 or 128 byte
+-// cache lines. Alignment has no role in synchronization.
+-@align(128)
+ priv struct Progress {
+     settled: u64 = 0
+     metrics: Vec<Counters>
+ }
+ 
+-@align(128)
+ priv struct State {
+     phase: Phase = .Configuring
+     serving: bool = false
+@@ -30,19 +26,12 @@ priv struct State {
+     offers: Vec<Offers>
+ }
+ 
+-priv struct Queued<T> {
+-    event: Envelope<T>
+-    large: bool
+-}
+-
+ pub struct Engine<T> {
+     priv configs: Vec<Subscription>
+     priv limits: Limits
+     priv closed: std.sync.WaitFlag
+     priv stop_time: std.sync.Atomic<u64>
+-    priv queues: Vec<std.sync.Channel<Queued<T>>>
+-    // Already settled. No delivery may be read from this channel by a worker.
+-    priv returned: std.sync.Channel<Envelope<T>>
++    priv queues: Vec<std.sync.Channel<Envelope<T>>>
+     priv takes: Vec<std.sync.Atomic<u64>>
+     priv starts: Vec<std.sync.Atomic<u64>>
+     priv progress: std.sync.Mutex<Progress>
+@@ -84,11 +73,11 @@ pub fn validate(configs: Vec<Subscription>, limits: Limits) -> u64 fails { Confi
+ 
+ pub fn open<T: std.Portable>(configs: Vec<Subscription>, limits: Limits) -> Engine<T> fails { ConfigError } {
+     let _ = validate(configs, limits)?
+-    let queues = Vec.new<std.sync.Channel<Queued<T>>>()
++    let queues = Vec.new<std.sync.Channel<Envelope<T>>>()
+     let takes = Vec.with_capacity<std.sync.Atomic<u64>>(configs.len())
+     let starts = Vec.with_capacity<std.sync.Atomic<u64>>(configs.len())
+     for c in configs {
+-        queues.push(std.sync.Channel.new<Queued<T>>(c.capacity))
++        queues.push(std.sync.Channel.new<Envelope<T>>(c.capacity))
+         takes.push(std.sync.Atomic.new<u64>(0))
+         starts.push(std.sync.Atomic.new<u64>(0))
+     }
+@@ -96,8 +85,7 @@ pub fn open<T: std.Portable>(configs: Vec<Subscription>, limits: Limits) -> Engi
+     let progress = std.sync.Mutex.new(Progress { metrics: Vec.filled(configs.len(), Counters {}) })
+     Engine {
+         configs: configs.clone(), closed: std.sync.WaitFlag.new(), stop_time: std.sync.Atomic.new<u64>(std.u64.MAX),
+-        queues, takes, starts, limits, state, progress,
+-        returned: std.sync.Channel.new<Envelope<T>>(std.num.min(limits.pending, 4))
++        queues, takes, starts, limits, state, progress
+     }
+ }
+ 
+@@ -197,16 +185,7 @@ priv fn admit<T: std.Portable + std.Clone>(mut s: State, e: Engine<T>, event: En
+         return .Full
+     }
+     // A sender holds the only admission lock. Receivers can only free space.
+-    // This thread's allocation delta is a disposal hint only. Keep the
+-    // common small case off the return channel. Drop very large copies
+-    // promptly, even if a publisher never returns. See ADR 0009.
+-    let before = std.perf.heap_bytes()
+-    let owned = event.clone()
+-    let after = std.perf.heap_bytes()
+-    let bytes = if after >= before { after - before } else { 0 }
+-    let large = bytes >= 1024 && bytes <= 1048576
+-    if large { let _ = e.returned.try_recv() }
+-    let result = e.queues[i].try_send(Queued { event: move owned, large })
++    let result = e.queues[i].try_send(event.clone())
+     if result.is_err() {
+         s.offers[i].rejected += 1
+         return .Full
+@@ -280,9 +259,7 @@ pub fn Engine.stop<T: std.Portable>(e: Engine<T>) -> bool {
+ }
+ 
+ pub fn release<T: std.Portable>(move e: Engine<T>) {
+-    let Engine { queues, state, progress, closed, returned, .. } = move e
+-    std.sync.Channel.close(returned)
+-    std.sync.Channel.release(move returned)
++    let Engine { queues, state, progress, closed, .. } = move e
+     std.sync.WaitFlag.close(move closed)
+     let s = std.sync.Mutex.into_inner(move state)
+     let p = std.sync.Mutex.into_inner(move progress)
+diff --git b/pkg/core/reclaim_tests.blood a/pkg/core/reclaim_tests.blood
+deleted file mode 100644
+index baaf06c..0000000
+--- b/pkg/core/reclaim_tests.blood
++++ /dev/null
+@@ -1,117 +0,0 @@
+-namespace kinetiq
+-
+-// Pause the only worker on its last item. All earlier deliveries have
+-// finished, so the number of deferred drops can be inspected without races.
+-priv fn check_reclamation(bytes: u64, expected: u64) needs { std.tasks.Tasks, Hooks } fails { ConfigError } {
+-    let route = Subscription { id: "store", key: EventKey { name: "tests.copy", version: 1 } }
+-    let e = open<Vec<u8>>([route.clone()], Limits { pending: 8 })?
+-    defer release(move e)
+-    assert e.start() == .Started
+-    for i in 0..8 {
+-        let event = Envelope {
+-            key: route.key.clone(), timestamp_ms: i, event_id: "owned-$i", payload: Vec.filled<u8>(bytes, i.to_u8())
+-        }
+-        assert e.try_publish(event).status == .Accepted
+-    }
+-    let reached = std.sync.WaitFlag.new()
+-    defer std.sync.WaitFlag.close(move reached)
+-    let resume = std.sync.WaitFlag.new()
+-    defer std.sync.WaitFlag.close(move resume)
+-    scope {
+-        let job = fork {
+-            serve(e) { item, _, _ =>
+-                if item.timestamp_ms == 7 {
+-                    reached.notify_all()
+-                    assert resume.wait_timeout(5000000000)
+-                }
+-                Outcome.Success
+-            }
+-        }
+-        let entered = reached.wait_timeout(2000000000)
+-        let pending = e.returned.len()
+-        let accepted = e.try_publish(Envelope {
+-            key: route.key.clone(), timestamp_ms: 8, event_id: "last", payload: Vec.filled<u8>(bytes, 8)
+-        }).status
+-        let after = e.returned.len()
+-        let stopped = e.stop()
+-        resume.notify_all()
+-        let r = std.tasks.Task.join_ok(move job)
+-        assert entered && stopped && accepted == .Accepted
+-        assert pending == expected
+-        assert after == if expected == 0 { 0 } else { expected - 1 }
+-        assert r.completed == 9 && r.not_drained == 0 && r.phase == .Stopped
+-        assert e.returned.len() == 0
+-    }
+-}
+-
+-@tag("buffers")
+-test "T11 large settled copies stay bounded and are drained at shutdown" {
+-    provide { Noop, std.tasks.PoolTasks } {
+-        check_reclamation(16384, 4)?
+-    }
+-}
+-
+-@tag("buffers")
+-test "T11 small copies bypass deferred destruction" {
+-    provide { Noop, std.tasks.PoolTasks } {
+-        check_reclamation(64, 0)?
+-    }
+-}
+-
+-@tag("buffers")
+-test "T11 very large copies bypass deferred destruction" {
+-    provide { Noop, std.tasks.PoolTasks } {
+-        check_reclamation(1048577, 0)?
+-    }
+-}
+-
+-@tag("buffers")
+-test "T11 a single pending slot also bounds the return channel" {
+-    let route = Subscription { id: "store", key: EventKey { name: "tests.copy", version: 1 } }
+-    let e = open<u64>([route.clone()], Limits { pending: 1 })?
+-    defer release(move e)
+-    // Probe only the private storage capacity, without submitting work.
+-    let item = Envelope { key: route.key.clone(), timestamp_ms: 0, event_id: "probe", payload: 1u64 }
+-    assert e.returned.try_send(item.clone()).is_ok()
+-    assert e.returned.try_send(move item).is_err()
+-    assert e.returned.try_recv().is_ok() && e.returned.len() == 0
+-}
+-
+-@tag("buffers")
+-test "T08 T11 cancellation drains settled copies and queued work" {
+-    provide { Noop, std.tasks.PoolTasks } {
+-        let route = Subscription { id: "store", key: EventKey { name: "tests.copy", version: 1 } }
+-        let e = open<Vec<u8>>([route.clone()], Limits { pending: 3 })?
+-        defer release(move e)
+-        assert e.start() == .Started
+-        for i in 0..3 {
+-            let event = Envelope {
+-                key: route.key.clone(), timestamp_ms: i, event_id: "owned-$i", payload: Vec.filled<u8>(16384, i.to_u8())
+-            }
+-            assert e.try_publish(event).status == .Accepted
+-        }
+-        let entered = std.sync.WaitFlag.new()
+-        defer std.sync.WaitFlag.close(move entered)
+-        let gate = std.sync.WaitFlag.new()
+-        defer std.sync.WaitFlag.close(move gate)
+-        scope {
+-            let job = fork {
+-                serve(e) { item, _, _ =>
+-                    if item.timestamp_ms == 1 {
+-                        entered.notify_all()
+-                        let _ = gate.wait_cancel(.Some(5000000000))
+-                    }
+-                    Outcome.Success
+-                }
+-            }
+-            let paused = entered.wait_timeout(2000000000)
+-            let retained = e.returned.len()
+-            std.tasks.Task.cancel(move job)
+-            assert paused && retained == 1
+-        }
+-        let r = e.report()
+-        assert r.phase == .Stopped && r.not_drained == 0 && r.completed == 1
+-        assert r.attempts == 2 && r.cancelled == 2 && r.failed == 0
+-        assert e.returned.len() == 0 && e.queues[0].len() == 0
+-    }
+-}
+diff --git b/pkg/rabbitmq/cancellation_tests.blood a/pkg/rabbitmq/cancellation_tests.blood
+deleted file mode 100644
+index 8946883..0000000
+--- b/pkg/rabbitmq/cancellation_tests.blood
++++ /dev/null
+@@ -1,137 +0,0 @@
+-namespace kinetiq_rabbitmq
+-
+-// Use a fresh channel outside the cancelled scope. Only the original delivery
+-// should be available, and only this new consumer should acknowledge it.
+-priv fn check_returned(conn: amqp.Connection, s: Subscription, value: u64) needs { amqp.Io } fails { amqp.Error } {
+-    let got = consume_one<u64>(conn, s, 3000, 2) { event, id, attempt =>
+-        if event.event_id == "event-$value" && event.payload == value && id == s.id && attempt == 1 {
+-            .Success
+-        } else { .Cancelled }
+-    }?
+-    assert got is .Some(r) && r.disposition == .Acked && r.redelivered && r.generation == 2 && r.attempts == 1
+-    let ch = conn.create_channel()?
+-    defer ch.close()
+-    let q = ch.queue_declare_passive(s.queue())?
+-    assert q.message_count == 0 && q.consumer_count == 0
+-    assert ch.queue_declare_passive(s.dead_queue())?.message_count == 0
+-}
+-
+-test "cancelled handler cannot start an immediate retry and the broker redelivers" {
+-    provide { std.sys.Host, tls.Disabled, std.tasks.PoolTasks } {
+-        let conn = connect()?
+-        defer conn.close()
+-        let ch = conn.create_channel()?
+-        defer ch.close()
+-        let s = subscription("cancel_immediate")
+-        s.retry.initial_ms = 0
+-        s.declare(ch)?
+-        assert publish(conn, s.route, sample(s, 73))? == .Confirmed
+-        let calls: u64 = 0
+-        scope {
+-            let token = std.tasks.scope_token()
+-            let result = try consume_one<u64>(conn, s, 3000, 1) { _, _, _ =>
+-                calls += 1
+-                token.cancel()
+-                .Retryable("busy")
+-            }
+-            assert calls == 1
+-            assert result is .Ok(.Some(r)) && r.disposition == .Cancelled && r.attempts == 1 && !r.redelivered
+-        }
+-        check_returned(conn, s, 73)?
+-    }
+-}
+-
+-test "scope cancellation during broker backoff wakes receive before the next invocation" {
+-    provide { std.sys.Host, tls.Disabled, std.tasks.PoolTasks } {
+-        let conn = connect()?
+-        defer conn.close()
+-        let ch = conn.create_channel()?
+-        defer ch.close()
+-        let s = subscription("cancel_wait")
+-        s.retry = kinetiq.RetryPolicy { initial_ms: 8000, max_ms: 8000 }
+-        s.declare(ch)?
+-        assert publish(conn, s.route, sample(s, 91))? == .Confirmed
+-        let config = amqp.Config.from_url(std.sys.Env.var("KINETIQ_AMQP_URL") ?? "")?
+-        let entered = std.sync.WaitFlag.new()
+-        defer std.sync.WaitFlag.close(move entered)
+-        let calls: u64 = 0
+-        let started: u64 = 0
+-        scope {
+-            let token = std.tasks.scope_token()
+-            let interrupter = fork {
+-                let ready = entered.wait_timeout(5000000000)
+-                if ready {
+-                    // Give the synchronous handler time to return Retryable.
+-                    let delay = std.sync.WaitFlag.new()
+-                    let _ = delay.wait_timeout(50000000)
+-                    std.sync.WaitFlag.close(move delay)
+-                    token.cancel()
+-                }
+-                ready
+-            }
+-            let result = try receive<u64>(config, s, 3000) { _, _, _ =>
+-                calls += 1
+-                started = std.perf.now_ns()
+-                entered.notify_all()
+-                .Retryable("later")
+-            }
+-            assert std.tasks.Task.join_ok(move interrupter)
+-            assert calls == 1
+-            assert result is .Ok(.Some(r)) && r.disposition == .Cancelled && r.attempts == 1 && !r.redelivered
+-        }
+-        assert std.perf.now_ns() - started < 7000000000
+-        check_returned(conn, s, 91)?
+-    }
+-}
+-
+-test "scope cancellation overrides a terminal outcome before ACK or NACK" {
+-    provide { std.sys.Host, tls.Disabled, std.tasks.PoolTasks } {
+-        let conn = connect()?
+-        defer conn.close()
+-        let ch = conn.create_channel()?
+-        defer ch.close()
+-        let s = subscription("cancel_terminal")
+-        s.retry.max_attempts = 1
+-        s.declare(ch)?
+-        for i in 0..3 {
+-            assert publish(conn, s.route, sample(s, i))? == .Confirmed
+-            scope {
+-                let token = std.tasks.scope_token()
+-                let result = try consume_one<u64>(conn, s, 3000, 1) { _, _, _ =>
+-                    token.cancel()
+-                    if i == 0 { kinetiq.Outcome.Success }
+-                    else if i == 1 { kinetiq.Outcome.Permanent("bad") }
+-                    else { kinetiq.Outcome.Retryable("exhausted") }
+-                }
+-                assert result is .Ok(.Some(r)) && r.disposition == .Cancelled && r.attempts == 1
+-            }
+-            check_returned(conn, s, i)?
+-        }
+-    }
+-}
+-
+-test "a pre-cancelled pull leaves the first delivery untouched" {
+-    provide { std.sys.Host, tls.Disabled, std.tasks.PoolTasks } {
+-        let conn = connect()?
+-        defer conn.close()
+-        let ch = conn.create_channel()?
+-        defer ch.close()
+-        let s = subscription("cancel_already")
+-        s.declare(ch)?
+-        assert publish(conn, s.route, sample(s, 55))? == .Confirmed
+-        let calls: u64 = 0
+-        scope {
+-            std.tasks.scope_token().cancel()
+-            let result = try consume_one<u64>(conn, s, 3000, 1) { _, _, _ =>
+-                calls += 1
+-                .Success
+-            }
+-            assert result is .Err(.Cancelled)
+-        }
+-        assert calls == 0
+-        let got = consume_one<u64>(conn, s, 3000, 2) { event, _, _ =>
+-            if event.payload == 55 { .Success } else { .Cancelled }
+-        }?
+-        assert got is .Some(r) && r.disposition == .Acked && !r.redelivered
+-    }
+-}
+diff --git b/pkg/rabbitmq/codec.blood a/pkg/rabbitmq/codec.blood
+index 5c031fb..c13c05e 100644
+--- b/pkg/rabbitmq/codec.blood
++++ a/pkg/rabbitmq/codec.blood
+@@ -26,20 +26,13 @@ pub fn encode<T: std.Json + std.Clone>(route: Route, e: kinetiq.Envelope<T>) ->
+         correlation_id: e.correlation_id.clone(), causation_id: e.causation_id.clone(), payload: e.payload.clone(),
+     })
+     if body.len() > route.max_bytes { fail .Size }
+-    // std.Json can emit values the declared type cannot read, e.g. null
+-    // for a non-finite f64. Refuse them before the first send in a batch.
+-    let _ = decode<T>(route, body)?
+     body
+ }
+ 
+ pub fn decode<T: std.Json>(route: Route, body: [u8]) -> kinetiq.Envelope<T> fails { Invalid } {
+     if !route.valid() { fail .Schema }
+     if body.len() > route.max_bytes { fail .Size }
+-    // The default JSON reader replaces lone surrogates with U+FFFD.
+-    // Reject them before that substitution can change IDs or payloads.
+-    let parser = std.json.Pull.with_surrogates(body, .Reject)
+-    let w = parser.decode<Wire<T>>() catch { _ => fail .Json }
+-    if !parser.at_end() { fail .Json }
++    let w = std.json.decode_bytes<Wire<T>>(body) catch { _ => fail .Json }
+     if w.wire_version != 1 || w.event_key != route.key.name || w.schema_version != route.key.version { fail .Schema }
+     if w.event_id.is_empty() || w.event_id.len() > 255 { fail .Metadata }
+     kinetiq.Envelope {
+diff --git b/pkg/rabbitmq/consumer.blood a/pkg/rabbitmq/consumer.blood
+index d256345..b9f435c 100644
+--- b/pkg/rabbitmq/consumer.blood
++++ a/pkg/rabbitmq/consumer.blood
+@@ -25,20 +25,11 @@ priv fn checked<T: std.Json>(route: Route, delivery: amqp.Delivery) -> kinetiq.E
+     e
+ }
+ 
+-// A timeout expires normally. Scope cancellation wakes the same wait early.
+-// Both loops check cancellation before starting the next attempt, even at 0 ms.
+-priv fn wait_backoff(ms: u64) {
+-    if ms == 0 { return }
+-    let wait = std.sync.WaitFlag.new()
+-    defer std.sync.WaitFlag.close(move wait)
+-    let _ = wait.wait_cancel(.Some(ms * 1_000_000))
+-}
+-
+ @inline
+ priv fn dispatch<T: std.Json>(
+     s: Subscription, delivery: amqp.Delivery, generation: u64,
+     handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+-) -> Receipt {
++) -> Receipt needs { std.sys.Clock } {
+     let r = Receipt {
+         disposition: .Cancelled, generation, delivery_tag: delivery.delivery_tag,
+         redelivered: delivery.redelivered, attempts: 0,
+@@ -54,23 +45,20 @@ priv fn dispatch<T: std.Json>(
+         evidence: .Some(kinetiq.Evidence { generation, tag: delivery.delivery_tag, redelivered: delivery.redelivered }),
+     }
+     loop {
+-        if std.tasks.scope_cancelled() { return r }
+         r.attempts += 1
+         logical.attempt = r.attempts
+         let .Ok(result) = move (try kinetiq.dispatch(logical, s.route.key, handler)) else {
+             r.disposition = .Invalid(.Metadata)
+             return r
+         }
+-        // A handler may have applied an external effect before cancellation.
+-        // Leave the original delivery unacknowledged and never retry it here.
+-        if std.tasks.scope_cancelled() { return r }
+         match result {
+             .Success => { r.disposition = .Acked },
+             .Cancelled => {},
+             .Permanent(reason) => { r.disposition = .Nacked(reason.clone()) },
+             .Retryable(reason) => {
+                 if r.attempts < s.retry.max_attempts {
+-                    wait_backoff(kinetiq.backoff_ms(s.retry, r.attempts))
++                    let ms = kinetiq.backoff_ms(s.retry, r.attempts)
++                    if ms > 0 { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
+                     continue
+                 }
+                 r.disposition = .Nacked(reason.clone())
+@@ -118,7 +106,6 @@ priv fn pull<T: std.Json>(
+     conn: amqp.Connection, s: Subscription, wait_ms: u64, generation: u64, mut state: PullState,
+     handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+ ) -> Option<Receipt> needs { amqp.Io } fails { amqp.Error } {
+-    if std.tasks.scope_cancelled() { fail .Cancelled }
+     let ch = conn.create_channel()?
+     defer ch.close()
+     s.declare(ch)?
+@@ -154,12 +141,6 @@ priv fn pull<T: std.Json>(
+             }
+         }
+     }
+-    // The passive queue check can itself outlast a cancellation request.
+-    // Once settlement starts its outcome may be ambiguous, so only check here.
+-    if std.tasks.scope_cancelled() {
+-        r.disposition = .Cancelled
+-        return .Some(move r)
+-    }
+     let sent = match action {
+         .Ack => try ch.ack(delivery),
+         .Reject => try ch.nack(delivery, amqp.NackOptions { requeue: false }),
+@@ -192,7 +173,6 @@ pub fn receive<T: std.Json>(
+     let generation: u64 = 0
+     let attempt: u64 = 0
+     loop {
+-        if std.tasks.scope_cancelled() { fail .Cancelled }
+         attempt += 1
+         let result: Result<Option<Receipt>, amqp.Error> = match move (try amqp.Connection.connect_with(config)) {
+             .Ok(conn) => {
+@@ -205,7 +185,11 @@ pub fn receive<T: std.Json>(
+         match move result {
+             .Ok(receipt) => return move receipt,
+             .Err(error) => {
+-                wait_backoff(reconnect_delay(state, attempt, error)?)
++                let delay_ms = reconnect_delay(state, attempt, error)?
++                let wait = std.sync.WaitFlag.new()
++                let _ = wait.wait_cancel(.Some(delay_ms * 1_000_000))
++                wait.close()
++                if std.tasks.scope_cancelled() { fail .Cancelled }
+             },
+         }
+     }
+diff --git b/pkg/rabbitmq/publisher.blood a/pkg/rabbitmq/publisher.blood
+index ca7920b..d8796f6 100644
+--- b/pkg/rabbitmq/publisher.blood
++++ a/pkg/rabbitmq/publisher.blood
+@@ -53,49 +53,24 @@ pub fn send<T: std.Json + std.Clone>(
+             .Err(_) => break,
+         }
+     }
+-    resolve_window(ch, events, bodies, tags, move statuses)
+-}
+-
+-priv fn resolve_window<T>(ch: amqp.Channel, events: [kinetiq.Envelope<T>], bodies: Vec<str>,
+-    tags: Vec<u64>, move statuses: Vec<kinetiq.Confirmation>) -> Vec<kinetiq.Confirmation> needs { amqp.Io } {
+-    // Capture outstanding tags before draining Basic.Return. A newer ACK
+-    // cannot be trusted until its preceding mandatory return has been read.
+-    let nacks: Option<Vec<u64>> = match move (try ch.wait_for_confirms()) {
+-        .Ok(_) => .Some([]),
+-        .Err(.Nacked(refused)) => .Some(refused),
+-        .Err(_) => .None,
++    let nacks: Vec<u64> = match move (try ch.wait_for_confirms()) {
++        .Ok(_) => [],
++        .Err(.Nacked(refused)) => refused,
++        .Err(_) => return statuses,
+     }
+-    let pending = if nacks.is_none() { ch.unconfirmed() } else { [] }
+     let .Ok(returns) = move (try ch.take_returns()) else { return statuses }
+-    let ambiguous = false
+     for back in returns {
+-        // A send timeout can leave a message on the wire without giving
+-        // us its tag. Only attempted positions can receive a return.
+-        let index = back.properties.correlation_id ?? ""
+-        let i = std.num.parse_u64(index) ?? events.len()
+-        if i >= events.len() || index != "$i" || statuses[i] != .Unknown ||
+-            back.properties.message_id != .Some(events[i].event_id.clone()) ||
+-            !std.bytes.eq(back.body, bodies[i]) {
+-            ambiguous = true
+-            continue
+-        }
+-        statuses[i] = .Unroutable
++        let matched = for i in 0..tags.len() {
++            if back.properties.correlation_id == .Some("$i") && back.properties.message_id == .Some(events[i].event_id.clone()) {
++                statuses[i] = .Unroutable
++                break true
++            }
++        } else { false }
++        // An unattributed return makes the remaining successes ambiguous.
++        if !matched { return statuses }
+     }
+-    // Keep every attributable return, even if an earlier one was malformed.
+-    if ambiguous { return statuses }
+     for i in 0..tags.len() {
+-        if statuses[i] == .Unroutable || pending.contains(tags[i]) { continue }
+-        if nacks is .Some(refused) {
+-            statuses[i] = if refused.contains(tags[i]) { .Rejected } else { .Confirmed }
+-        } else {
+-            // The client preserves individual answers after a channel failure.
+-            // Query only settled tags, never start another wait for a missing ACK.
+-            statuses[i] = match (try ch.wait_for_confirm(tags[i])) {
+-                .Ok(_) => .Confirmed,
+-                .Err(.Nacked(_)) => .Rejected,
+-                .Err(_) => .Unknown,
+-            }
+-        }
++        if statuses[i] != .Unroutable { statuses[i] = if nacks.contains(tags[i]) { .Rejected } else { .Confirmed } }
+     }
+     statuses
+ }
+@@ -113,7 +88,6 @@ pub fn publish_configured<T: std.Json + std.Clone>(
+     config: Option<amqp.Config>, route: Route, event: kinetiq.Envelope<T>
+ ) -> kinetiq.Confirmation needs { amqp.Io } fails { kinetiq.TransportError } {
+     let .Some(options) = config else { fail .Unavailable }
+-    if options.timeout_ms == 0 || options.connection_timeout_ms == 0 { fail .Malformed }
+     let conn = amqp.Connection.connect_with(options) catch { _ => fail .Unavailable }
+     defer conn.close()
+     publish(conn, route, event) catch {
+diff --git b/pkg/rabbitmq/publisher_tests.blood a/pkg/rabbitmq/publisher_tests.blood
+deleted file mode 100644
+index 79b1c82..0000000
+--- b/pkg/rabbitmq/publisher_tests.blood
++++ /dev/null
+@@ -1,102 +0,0 @@
+-namespace kinetiq_rabbitmq
+-
+-@tag("publisher")
+-test "configured publication refuses infinite timeouts before reaching a live destination" {
+-    provide { std.sys.Host, tls.Disabled } {
+-        let conn = connect()?
+-        defer conn.close()
+-        let ch = conn.create_channel()?
+-        defer ch.close()
+-        let s = subscription("publisher_limits")
+-        s.declare(ch)?
+-        let .Some(url) = std.sys.Env.var("KINETIQ_AMQP_URL") else { fail amqp.Error.Config("missing broker URL") }
+-        let config = amqp.Config.from_url(url)?
+-        let event = sample(s, 1)
+-        let invalid = config.clone()
+-        invalid.timeout_ms = 0
+-        assert (try publish_configured(.Some(invalid), s.route, event)) is .Err(.Malformed)
+-        let no_connect_limit = config.clone()
+-        no_connect_limit.connection_timeout_ms = 0
+-        assert (try publish_configured(.Some(no_connect_limit), s.route, event)) is .Err(.Malformed)
+-        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+-        assert publish_configured(.Some(config), s.route, event)? == .Confirmed
+-        assert ch.queue_declare_passive(s.queue())?.message_count == 1
+-    }
+-}
+-
+-priv fn publisher_properties(id: str, position: u64) -> amqp.Properties {
+-    amqp.Properties {
+-        delivery_mode: .Some(.Persistent), content_type: .Some("application/json"),
+-        message_id: .Some(id.clone()), correlation_id: .Some("$position"),
+-    }
+-}
+-
+-@tag("publisher")
+-test "lost confirm preserves an earlier mandatory return, ACK and NACK on the closed channel" {
+-    provide { std.sys.Host, tls.Disabled } {
+-        let conn = connect()?
+-        defer conn.close()
+-        let ch = conn.create_confirm_channel()?
+-        defer ch.close()
+-        let s = subscription("partial_confirms")
+-        let exchange = s.route.exchange()
+-        ch.exchange_declare(exchange, "direct")?
+-        let events = [sample(s, 0), sample(s, 0), sample(s, 2), sample(s, 3), sample(s, 4)]
+-        let bodies = Vec.new<str>()
+-        for event in events { bodies.push(encode(s.route, event)?) }
+-        let tags = Vec.new<u64>()
+-        // Force four different broker outcomes on one confirm channel. Wait
+-        // for the first three individually but leave Basic.Return buffered.
+-        for i in 0..4 {
+-            if i == 1 {
+-                let args = amqp.Table.new().with("x-max-length", 1i32).with("x-overflow", "reject-publish")
+-                ch.queue_declare(s.queue(), amqp.QueueDeclareOptions { arguments: args })?
+-                ch.queue_bind(s.queue(), exchange, s.route.key.name)?
+-            }
+-            if i == 3 { ch.exchange_delete(exchange)? }
+-            let props = publisher_properties(events[i].event_id, i)
+-            let tag = ch.publish(exchange, s.route.key.name, bodies[i], props, true)?
+-            tags.push(tag)
+-            if i < 2 { ch.wait_for_confirm(tag)? }
+-            if i == 2 { assert (try ch.wait_for_confirm(tag)) is .Err(.Nacked(_)) }
+-        }
+-        // Publishing to the now missing exchange closes this channel. The
+-        // fifth item was never attempted. The first two even share an ID.
+-        let statuses = Vec.filled<kinetiq.Confirmation>(5, .Unknown)
+-        statuses[4] = .Rejected
+-        let results = resolve_window(ch, events, bodies, tags, move statuses)
+-        assert !ch.is_open() && ch.unconfirmed() == [tags[3]]
+-        assert results == [.Unroutable, .Confirmed, .Rejected, .Unknown, .Rejected]
+-        let inspect = conn.create_channel()?
+-        defer inspect.close()
+-        assert inspect.queue_declare_passive(s.queue())?.message_count == 1
+-    }
+-}
+-
+-@tag("publisher")
+-test "mismatched returns cannot steal another ID or hide a later return without a send tag" {
+-    provide { std.sys.Host, tls.Disabled } {
+-        let conn = connect()?
+-        defer conn.close()
+-        let ch = conn.create_confirm_channel()?
+-        defer ch.close()
+-        let s = subscription("return_positions")
+-        let exchange = s.route.exchange()
+-        ch.exchange_declare(exchange, "direct")?
+-        let events = [sample(s, 0), sample(s, 1), sample(s, 2), sample(s, 3)]
+-        let bodies = Vec.new<str>()
+-        for event in events { bodies.push(encode(s.route, event)?) }
+-        let tags = Vec.new<u64>()
+-        for i in 0..events.len() {
+-            // One wrong ID, one wrong body, then two correctly returned items.
+-            let props = publisher_properties(events[if i == 0 { 1 } else { i }].event_id, i)
+-            let body = bodies[if i == 1 { 0 } else { i }]
+-            let tag = ch.publish(exchange, s.route.key.name, body, props, true)?
+-            // Model the missing tag a send timeout leaves at the end of a window.
+-            if i < 3 { tags.push(tag) }
+-        }
+-        let statuses = Vec.filled<kinetiq.Confirmation>(4, .Unknown)
+-        let results = resolve_window(ch, events, bodies, tags, move statuses)
+-        assert results == [.Unknown, .Unknown, .Unroutable, .Unroutable]
+-    }
+-}
+diff --git b/pkg/rabbitmq/unicode_tests.blood a/pkg/rabbitmq/unicode_tests.blood
+deleted file mode 100644
+index 1cde03b..0000000
+--- b/pkg/rabbitmq/unicode_tests.blood
++++ /dev/null
+@@ -1,131 +0,0 @@
+-namespace kinetiq_rabbitmq
+-
+-// Keep these fixtures independent of the encoder. The strings in the arguments
+-// are JSON source, so test cases can carry deliberately unpaired escapes.
+-priv fn unicode_body(id: str, value: str) -> str {
+-    "{\"wire_version\":1,\"event_id\":\"$id\",\"event_key\":\"tests.unicode\",\"schema_version\":1,\"timestamp_ms\":0,\"payload\":\"$value\"}"
+-}
+-
+-@tag("pure")
+-test "reject unpaired surrogate escapes before they change identity or payload" {
+-    let s = subscription("unicode")
+-    for invalid in ["\\uD800", "\\udfff", "\\ud800x", "\\uD83D\\u0041", "\\uDC00\\uD800"] {
+-        assert (try decode<str>(s.route, unicode_body(invalid, "valid"))) is .Err(.Json)
+-        assert (try decode<str>(s.route, unicode_body("one", invalid))) is .Err(.Json)
+-    }
+-}
+-
+-@tag("pure")
+-test "preserve paired escapes, literal backslashes and a real replacement character" {
+-    let s = subscription("unicode")
+-    let body = unicode_body("\\uD83D\\uDE80", "é \\ud83d\\ude80 \\\\ud800 \\uFFFD")
+-    let e = decode<str>(s.route, " \n$body\t ")?
+-    assert e.event_id == "🚀"
+-    assert e.payload == "é 🚀 \\ud800 �"
+-    let again = decode<str>(s.route, encode(s.route, e)?)?
+-    assert again.event_id == e.event_id && again.payload == e.payload
+-}
+-
+-@tag("pure")
+-test "consume exactly one UTF-8 document, including on the unescaped path" {
+-    let s = subscription("unicode")
+-    let body = unicode_body("one", "#")
+-    assert (try decode<str>(s.route, "$body$body")) is .Err(.Json)
+-    assert (try decode<str>(s.route, "$body\nnull")) is .Err(.Json)
+-    let bytes: Vec<u8> = []
+-    for i in 0..body.len() {
+-        let b = body.byte(i)
+-        bytes.push(if b == '#' { 0xff } else { b })
+-    }
+-    assert (try decode<str>(s.route, bytes)) is .Err(.Json)
+-}
+-
+-@derive(std.Json, Copy)
+-@std.Json(deny_unknown_fields)
+-priv struct Reading { measured: f64, previous: Option<f64> }
+-
+-@tag("pure")
+-test "reject null for a required numeric value while preserving optional values" {
+-    let s = subscription("float")
+-    let e = kinetiq.Envelope {
+-        key: s.route.key.clone(), event_id: "n1", timestamp_ms: 1,
+-        payload: Reading { measured: 1.25, previous: .None },
+-    }
+-    let body = encode(s.route, e)?
+-    let copy = decode<Reading>(s.route, body)?
+-    assert copy.payload.measured == 1.25 && copy.payload.previous == .None
+-    e.payload.previous = .Some(1.75)
+-    assert decode<Reading>(s.route, encode(s.route, e)?)?.payload.previous == .Some(1.75)
+-    for bits in [0x7ff8000000000000u64, 0x7ff0000000000000u64, 0xfff0000000000000u64] {
+-        e.payload.measured = std.f64.from_bits(bits)
+-        assert (try encode(s.route, e)) is .Err(.Json)
+-    }
+-}
+-
+-test "dead-letter malformed Unicode without replacing identity or calling the handler" {
+-    provide { std.sys.Host, tls.Disabled } {
+-        let conn = connect()?
+-        defer conn.close()
+-        let ch = conn.create_confirm_channel()?
+-        defer ch.close()
+-        let s = subscription("unicode")
+-        s.declare(ch)?
+-        // The first AMQP ID would match exactly if JSON decoding replaced the lone surrogate.
+-        let cases = [
+-            ("�", unicode_body("\\ud800", "valid")),
+-            ("second", unicode_body("second", "\\uDC00")),
+-            ("third", unicode_body("third", "\\uD83D\\uDE80")),
+-        ]
+-        for (id, body) in cases {
+-            let props = amqp.Properties {
+-                message_id: .Some(id.clone()), delivery_mode: .Some(.Persistent),
+-                content_type: .Some("application/json"),
+-            }
+-            let _ = ch.publish(s.route.exchange(), s.route.key.name, body, props, true)?
+-        }
+-        ch.wait_for_confirms()?
+-        assert ch.take_returns()?.is_empty()
+-        let calls: u64 = 0
+-        for i in 0..3 {
+-            let result = consume_one<str>(conn, s, 2000, 1) { event, _, _ =>
+-                calls += 1
+-                if event.event_id == "third" && event.payload == "🚀" { .Success } else { .Cancelled }
+-            }?
+-            if i < 2 {
+-                assert result is .Some(r) && r.attempts == 0 && r.disposition == .Invalid(.Json)
+-                assert calls == 0
+-            } else {
+-                assert result is .Some(r) && r.attempts == 1 && r.disposition == .Acked && !r.redelivered
+-                assert calls == 1
+-            }
+-        }
+-        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+-        assert ch.queue_declare_passive(s.dead_queue())?.message_count == 2
+-    }
+-}
+-
+-test "a non-finite float at the end of a batch prevents every send" {
+-    provide { std.sys.Host, tls.Disabled } {
+-        let conn = connect()?
+-        defer conn.close()
+-        let ch = conn.create_channel()?
+-        defer ch.close()
+-        let s = subscription("float")
+-        s.declare(ch)?
+-        let first = kinetiq.Envelope {
+-            key: s.route.key.clone(), event_id: "n1", timestamp_ms: 1, payload: 0.5f32,
+-        }
+-        let last = first.clone()
+-        last.event_id = "n2"
+-        last.payload = std.f32.from_bits(0x7fc00000)
+-        assert (try publish_window(conn, s.route, [first.clone(), last])) is .Err(.Argument(_))
+-        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+-        assert publish(conn, s.route, first)? == .Confirmed
+-        let result = consume_one<f32>(conn, s, 2000, 1) { event, _, _ =>
+-            if event.event_id == "n1" && event.payload == 0.5f32 { .Success } else { .Cancelled }
+-        }?
+-        assert result is .Some(r) && r.disposition == .Acked
+-        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+-        assert ch.queue_declare_passive(s.dead_queue())?.message_count == 0
+-    }
+-}
+diff --git b/scripts/broker.sh a/scripts/broker.sh
+index 314c53f..f198e91 100755
+--- b/scripts/broker.sh
++++ a/scripts/broker.sh
+@@ -50,9 +50,9 @@ if [[ ${1:-} == --bench ]]; then
+     exit 0
+ fi
+ blood --frozen test --engine vm --timeout 60 --tag pure pkg/rabbitmq 2>&1 | tee pure.log
+-grep -Eq 'executed=13 passed=13 failed=0 skipped=0 refused=0' pure.log
++grep -Eq 'executed=9 passed=9 failed=0 skipped=0 refused=0' pure.log
+ blood --frozen test --engine native --timeout 60 pkg/rabbitmq 2>&1 | tee tests.log
+-grep -Eq 'executed=36 passed=36 failed=0 skipped=0 refused=0' tests.log
++grep -Eq 'executed=23 passed=23 failed=0 skipped=0 refused=0' tests.log
+ 
+ # Check the actual queue type and durability on this image. The healthy retry
+ # destination retains two failures. Recreating the missing DLQ recovers none.
+@@ -64,8 +64,6 @@ check_dead_letters() {
+                 ready["kinetiq.q.retry"] = ready["kinetiq.q.audit_dlx"] = 0
+                 ready["kinetiq.dead.retry"] = 2
+                 ready["kinetiq.dead.audit_dlx"] = 0
+-                ready["kinetiq.q.unicode"] = 0
+-                ready["kinetiq.dead.unicode"] = 2
+             }
+             $1 in ready {
+                 print
+@@ -83,13 +81,6 @@ check_dead_letters
+ grep -q 'handling order-basic for billing, attempt 1' received
+ grep -q 'generation=1 redelivered=false Disposition.Acked' received
+ 
+-# The wire identity stays opaque even when unsuitable for a terminal.
+-./demo publish $'order-unsafe\nforged\033[2J'
+-./demo consume | tee escaped
+-grep -Fxq 'handling [redacted] for billing, attempt 1' escaped
+-grep -Fxq 'generation=1 redelivered=false Disposition.Acked' escaped
+-[[ $(wc -l <escaped) -eq 2 ]]
+-
+ # Wait for the actual delivery or confirm-channel marker before fault injection.
+ start_waiting() {
+     ./demo "$1" order-uncertain > "$1.log" 2>&1 &
+diff --git b/scripts/build-previous.sh a/scripts/build-previous.sh
+index 2dc7cdf..ddea799 100755
+--- b/scripts/build-previous.sh
++++ a/scripts/build-previous.sh
+@@ -3,10 +3,7 @@
+ set -euo pipefail
+ cd "$(dirname "$0")/.."
+ version=reviewed
+-case ${1:-} in
+-    --original) version=original; shift ;;
+-    --prior) version=prior; shift ;;
+-esac
++if [[ ${1:-} == --original ]]; then version=original; shift; fi
+ if [[ $# != 1 || $1 != /* || -e $1 ]]; then
+     echo 'Expected one unused absolute output path for the comparison binary' >&2
+     exit 2
+@@ -20,18 +17,13 @@ cp -R sustained "$tmp/sustained"
+ cd "$tmp"
+ # First restore the files that changed after the serial measurements.
+ git init --quiet
+-git apply --include='pkg/core/*' "$root/benchmarks/results/acceptance/restore.patch"
+-if [[ $version == prior ]]; then
+-    metadata="$root/benchmarks/results/acceptance/live/64/environment.json"
+-else
+-    git apply --include='pkg/core/*' "$root/benchmarks/results/serial/pre-gate-fixes.patch"
+-    git apply --include='pkg/core/*' --include='sustained/*' "$root/benchmarks/results/serial/measured-inputs.patch"
+-    patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/reviewed-core.patch"
+-    metadata="$root/benchmarks/results/live/64/environment.json"
+-    if [[ $version == original ]]; then
+-        patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/live/previous-core.patch"
+-        metadata="$root/benchmarks/results/linux-x86_64/environment.json"
+-    fi
++git apply --include='pkg/core/*' "$root/benchmarks/results/serial/pre-gate-fixes.patch"
++git apply --include='pkg/core/*' --include='sustained/*' "$root/benchmarks/results/serial/measured-inputs.patch"
++patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/reviewed-core.patch"
++metadata="$root/benchmarks/results/live/64/environment.json"
++if [[ $version == original ]]; then
++    patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/live/previous-core.patch"
++    metadata="$root/benchmarks/results/linux-x86_64/environment.json"
+ fi
+ python3 - "$metadata" <<'PY'
+ import hashlib
+diff --git b/scripts/serial.sh a/scripts/serial.sh
+index 8899c94..7106105 100755
+--- b/scripts/serial.sh
++++ a/scripts/serial.sh
+@@ -17,13 +17,12 @@ export BLOOD_JOBS=1
+ export BLOOD_NO_VERDICT_CACHE=1
+ scripts/build-previous.sh --original "$tmp/original"
+ scripts/build-previous.sh "$tmp/reviewed"
+-scripts/build-previous.sh --prior "$tmp/prior"
+ blood --frozen build sustained.main --opt 3 -o "$tmp/current"
+ blood --frozen build benchmarks.main --opt 3 -o "$tmp/bursts"
+ 
+ for size in 64 1024 16384; do
+     BLOOD_THREADS=2 taskset -c "$pair" python3 sustained/measure.py "$tmp/current" \
+-        --runs 6 --prior "$tmp/prior" --before "$tmp/reviewed" --original "$tmp/original" --bytes "$size" --output "$out/live/$size"
++        --before "$tmp/reviewed" --original "$tmp/original" --bytes "$size" --output "$out/live/$size"
+ done
+ 
+ BLOOD_THREADS=4 python3 benchmarks/measure.py "$tmp/bursts" --output "$out/bursts"
+diff --git b/sustained/measure.py a/sustained/measure.py
+index a224746..b543e8a 100644
+--- b/sustained/measure.py
++++ a/sustained/measure.py
+@@ -35,9 +35,6 @@ def sources():
+     paths.extend(Path(p) for p in ["scripts/sustained.sh", "sustained/measure.py", "package.lock"])
+     paths.extend(Path(p) for p in ["scripts/build-previous.sh", "scripts/serial.sh",
+                                    "benchmarks/results/serial/reviewed-core.patch", "benchmarks/results/live/previous-core.patch"])
+-    paths.extend(Path(p) for p in ["benchmarks/results/acceptance/restore.patch",
+-                                   "benchmarks/results/serial/pre-gate-fixes.patch",
+-                                   "benchmarks/results/serial/measured-inputs.patch"])
+     return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
+ 
+ 
+@@ -56,7 +53,6 @@ def metadata(args):
+         "commit": output("git", "rev-parse", "--verify", "HEAD"),
+         "source_sha256": sources(),
+         "binary_sha256": hashlib.sha256(args.binary.read_bytes()).hexdigest(),
+-        "prior_sha256": hashlib.sha256(args.prior.read_bytes()).hexdigest() if getattr(args, "prior", None) else None,
+         "before_sha256": hashlib.sha256(args.before.read_bytes()).hexdigest() if args.before else None,
+         "original_sha256": hashlib.sha256(args.original.read_bytes()).hexdigest() if args.original else None,
+         "os": platform.platform(), "cpu": cpu, "logical_cpus": os.cpu_count(),
+@@ -98,9 +94,8 @@ def load_counters():
+ 
+ 
+ def measure(args, size, engine, trial):
+-    baseline = engine in ("original", "before", "prior")
+-    binary = getattr(args, engine) if baseline else args.binary
+-    mode = "core" if baseline else engine
++    binary = {"original": args.original, "before": args.before}.get(engine, args.binary)
++    mode = "core" if engine in ("original", "before") else engine
+     command = [str(binary), mode, str(size), str(args.warmup_ms), str(args.duration_ms)]
+     start_load = load_counters()
+     before = resource.getrusage(resource.RUSAGE_CHILDREN)
+@@ -149,8 +144,6 @@ def summary(rows, sizes, engines):
+               f" deliveries/s   ({ratio:.1%})", flush=True)
+         print(f"  reused targets {pair['reuse']:,.0f} deliveries/s  "
+               f"({pair['reuse'] / pair['raw']:.1%} of raw)", flush=True)
+-        if "prior" in pair:
+-            print(f"  change vs prior {pair['core'] / pair['prior'] - 1:+.1%}", flush=True)
+         if "before" in pair:
+             print(f"  before {pair['before']:,.0f} deliveries/s   "
+                   f"change {pair['core'] / pair['before'] - 1:+.1%}", flush=True)
+@@ -160,7 +153,6 @@ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("binary", type=Path)
+     parser.add_argument("--before", type=Path, help="same harness compiled against an earlier Core")
+-    parser.add_argument("--prior", type=Path, help="previous acceptance candidate executable")
+     parser.add_argument("--original", type=Path, help="additional pre-review baseline executable")
+     parser.add_argument("--smoke", action="store_true", help="one short validation per case")
+     parser.add_argument("--warmup", type=float, default=5, help="warm-up in seconds")
+@@ -178,9 +170,6 @@ def main():
+         parser.error("duplicate size")
+     args.binary = args.binary.resolve(strict=True)
+     engines = ["raw", "core", "reuse"]
+-    if args.prior:
+-        args.prior = args.prior.resolve(strict=True)
+-        engines.insert(1, "prior")
+     if args.before:
+         args.before = args.before.resolve(strict=True)
+         engines.insert(1, "before")

@@ -10,10 +10,6 @@ verify_hashes() {
         shasum -a 256 -c "$1"
     fi
 }
-latest=benchmarks/results/acceptance
-verify_hashes "$latest/recordings.sha256"
-python3 scripts/verify-results.py --live "$latest/live" --bursts "$latest/bursts" --broker "$latest/rabbitmq"
-verify_hashes "$latest/rabbitmq/sources.sha256"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/pkg" "$tmp/examples"
@@ -22,6 +18,11 @@ cp -R pkg/{core,rabbitmq} "$tmp/pkg/"
 cp -R examples/rabbitmq_demo "$tmp/examples/"
 cd "$tmp"
 git init --quiet
+git apply benchmarks/results/acceptance/restore.patch
+latest=benchmarks/results/acceptance
+verify_hashes "$latest/recordings.sha256"
+python3 scripts/verify-results.py --live "$latest/live" --bursts "$latest/bursts" --broker "$latest/rabbitmq"
+verify_hashes "$latest/rabbitmq/sources.sha256"
 git apply "$data/pre-gate-fixes.patch"
 python3 scripts/verify-results.py --broker "$data/validated-broker" --allocator benchmarks/results/allocator
 verify_hashes "$data/validated-broker/sources.sha256"

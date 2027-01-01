@@ -3,7 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=reviewed
-if [[ ${1:-} == --original ]]; then version=original; shift; fi
+case ${1:-} in
+    --original) version=original; shift ;;
+    --prior) version=prior; shift ;;
+esac
 if [[ $# != 1 || $1 != /* || -e $1 ]]; then
     echo 'Expected one unused absolute output path for the comparison binary' >&2
     exit 2
@@ -17,13 +20,18 @@ cp -R sustained "$tmp/sustained"
 cd "$tmp"
 # First restore the files that changed after the serial measurements.
 git init --quiet
-git apply --include='pkg/core/*' "$root/benchmarks/results/serial/pre-gate-fixes.patch"
-git apply --include='pkg/core/*' --include='sustained/*' "$root/benchmarks/results/serial/measured-inputs.patch"
-patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/reviewed-core.patch"
-metadata="$root/benchmarks/results/live/64/environment.json"
-if [[ $version == original ]]; then
-    patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/live/previous-core.patch"
-    metadata="$root/benchmarks/results/linux-x86_64/environment.json"
+git apply --include='pkg/core/*' "$root/benchmarks/results/acceptance/restore.patch"
+if [[ $version == prior ]]; then
+    metadata="$root/benchmarks/results/acceptance/live/64/environment.json"
+else
+    git apply --include='pkg/core/*' "$root/benchmarks/results/serial/pre-gate-fixes.patch"
+    git apply --include='pkg/core/*' --include='sustained/*' "$root/benchmarks/results/serial/measured-inputs.patch"
+    patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/serial/reviewed-core.patch"
+    metadata="$root/benchmarks/results/live/64/environment.json"
+    if [[ $version == original ]]; then
+        patch -p1 --batch --fuzz=0 < "$root/benchmarks/results/live/previous-core.patch"
+        metadata="$root/benchmarks/results/linux-x86_64/environment.json"
+    fi
 fi
 python3 - "$metadata" <<'PY'
 import hashlib

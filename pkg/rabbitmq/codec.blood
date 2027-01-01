@@ -26,13 +26,20 @@ pub fn encode<T: std.Json + std.Clone>(route: Route, e: kinetiq.Envelope<T>) -> 
         correlation_id: e.correlation_id.clone(), causation_id: e.causation_id.clone(), payload: e.payload.clone(),
     })
     if body.len() > route.max_bytes { fail .Size }
+    // std.Json can emit values the declared type cannot read, e.g. null
+    // for a non-finite f64. Refuse them before the first send in a batch.
+    let _ = decode<T>(route, body)?
     body
 }
 
 pub fn decode<T: std.Json>(route: Route, body: [u8]) -> kinetiq.Envelope<T> fails { Invalid } {
     if !route.valid() { fail .Schema }
     if body.len() > route.max_bytes { fail .Size }
-    let w = std.json.decode_bytes<Wire<T>>(body) catch { _ => fail .Json }
+    // The default JSON reader replaces lone surrogates with U+FFFD.
+    // Reject them before that substitution can change IDs or payloads.
+    let parser = std.json.Pull.with_surrogates(body, .Reject)
+    let w = parser.decode<Wire<T>>() catch { _ => fail .Json }
+    if !parser.at_end() { fail .Json }
     if w.wire_version != 1 || w.event_key != route.key.name || w.schema_version != route.key.version { fail .Schema }
     if w.event_id.is_empty() || w.event_id.len() > 255 { fail .Metadata }
     kinetiq.Envelope {

@@ -38,6 +38,10 @@ def check_sources(meta, live):
         paths.extend(["package.lock", "scripts/build-previous.sh", "scripts/serial.sh",
                       "benchmarks/results/live/previous-core.patch",
                       "benchmarks/results/serial/reviewed-core.patch"])
+        if "prior_sha256" in meta:
+            paths.extend(["benchmarks/results/acceptance/restore.patch",
+                          "benchmarks/results/serial/pre-gate-fixes.patch",
+                          "benchmarks/results/serial/measured-inputs.patch"])
     for folder in ("pkg/core", package):
         paths.extend(str(p.relative_to(ROOT)) for p in (ROOT / folder).glob("*.blood")
                      if folder == "benchmarks" or not p.name.endswith("_tests.blood"))
@@ -59,7 +63,7 @@ def rows(path):
                 if key in ("profile", "engine", "trim"):
                     continue
                 decimal = key.endswith(("_ms", "_pct")) or (key == "deliveries_s" and "ack_p99_ns" in fields)
-                number = float(value) if decimal else int(value)
+                number = float(value) if decimal or path.name == "summary.csv" else int(value)
                 require(isfinite(number) and number >= 0, f"{path.name}:{line} invalid {key}")
                 row[key] = number
             yield row
@@ -110,16 +114,20 @@ def verify(directory, size=None):
     require(meta["blood"].startswith("blood 0.0.28 ") and meta["blood_threads"] == str(width),
             "wrong toolchain or Blood thread count")
     if live:
-        require(meta["payload_bytes"] == [size] and meta["runs"] == 5 and
+        engines = ["raw", "original", "before", "core", "reuse"]
+        binaries = ["binary_sha256", "before_sha256", "original_sha256"]
+        if "prior_sha256" in meta:
+            engines.insert(3, "prior")
+            binaries.append("prior_sha256")
+        profiles, runs = [size], len(engines)
+        require(meta["payload_bytes"] == [size] and meta["runs"] == runs and
                 meta["warmup_ms"] == 5000 and meta["requested_ms"] == 20000 and
                 meta["workers"] == 1 and meta["queue_capacity"] == 64 and
                 len(set(meta["affinity"])) == 2 and
                 meta["build"] == "blood --frozen build sustained.main --opt 3", "wrong live settings")
-        for k in ("binary_sha256", "before_sha256", "original_sha256"):
+        for k in binaries:
             require(re.fullmatch("[0-9a-f]{64}", meta[k]), f"invalid {k}")
-        require(len({meta["binary_sha256"], meta["before_sha256"], meta["original_sha256"]}) == 3,
-                "identical comparison binaries")
-        engines, profiles, runs = ["raw", "original", "before", "core", "reuse"], [size], 5
+        require(len({meta[k] for k in binaries}) == len(binaries), "identical comparison binaries")
     else:
         require(meta["warmup_events"] == 1000 and meta["repeats"] == 15 and
                 meta["build_flags"] == "--frozen build benchmarks.main --opt 3", "wrong burst settings")
@@ -155,6 +163,8 @@ def verify(directory, size=None):
     for p in profiles:
         core = rates[p, "core"]
         change = f" • vs before {core / rates[p, 'before'] - 1:+.1%}" if live else ""
+        if "prior" in engines:
+            change += f" • vs prior {core / rates[p, 'prior'] - 1:+.1%}"
         print(f"  {p}  {core:,} Core deliveries/s • {core / rates[p, 'raw']:.1%} of raw{change}")
         if live:
             reused = rates[p, "reuse"]
@@ -162,8 +172,7 @@ def verify(directory, size=None):
             for mode in ("core", "reuse"):
                 compare_pairs(groups[p, mode], groups[p, "raw"], mode)
     if live:
-        keys = ("binary_sha256", "before_sha256", "original_sha256", "blood", "clang",
-                "cpu", "affinity", "os", "commit")
+        keys = binaries + ["blood", "clang", "cpu", "affinity", "os", "commit"]
         started = datetime.fromisoformat(meta["started_utc"])
         duration = timedelta(microseconds=sum(r["child_ns"] for r in samples) // 1000)
         return tuple(meta[k] for k in keys), started, started + duration

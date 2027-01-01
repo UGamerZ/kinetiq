@@ -25,11 +25,20 @@ priv fn checked<T: std.Json>(route: Route, delivery: amqp.Delivery) -> kinetiq.E
     e
 }
 
+// A timeout expires normally. Scope cancellation wakes the same wait early.
+// Both loops check cancellation before starting the next attempt, even at 0 ms.
+priv fn wait_backoff(ms: u64) {
+    if ms == 0 { return }
+    let wait = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move wait)
+    let _ = wait.wait_cancel(.Some(ms * 1_000_000))
+}
+
 @inline
 priv fn dispatch<T: std.Json>(
     s: Subscription, delivery: amqp.Delivery, generation: u64,
     handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
-) -> Receipt needs { std.sys.Clock } {
+) -> Receipt {
     let r = Receipt {
         disposition: .Cancelled, generation, delivery_tag: delivery.delivery_tag,
         redelivered: delivery.redelivered, attempts: 0,
@@ -45,20 +54,23 @@ priv fn dispatch<T: std.Json>(
         evidence: .Some(kinetiq.Evidence { generation, tag: delivery.delivery_tag, redelivered: delivery.redelivered }),
     }
     loop {
+        if std.tasks.scope_cancelled() { return r }
         r.attempts += 1
         logical.attempt = r.attempts
         let .Ok(result) = move (try kinetiq.dispatch(logical, s.route.key, handler)) else {
             r.disposition = .Invalid(.Metadata)
             return r
         }
+        // A handler may have applied an external effect before cancellation.
+        // Leave the original delivery unacknowledged and never retry it here.
+        if std.tasks.scope_cancelled() { return r }
         match result {
             .Success => { r.disposition = .Acked },
             .Cancelled => {},
             .Permanent(reason) => { r.disposition = .Nacked(reason.clone()) },
             .Retryable(reason) => {
                 if r.attempts < s.retry.max_attempts {
-                    let ms = kinetiq.backoff_ms(s.retry, r.attempts)
-                    if ms > 0 { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
+                    wait_backoff(kinetiq.backoff_ms(s.retry, r.attempts))
                     continue
                 }
                 r.disposition = .Nacked(reason.clone())
@@ -106,6 +118,7 @@ priv fn pull<T: std.Json>(
     conn: amqp.Connection, s: Subscription, wait_ms: u64, generation: u64, mut state: PullState,
     handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
 ) -> Option<Receipt> needs { amqp.Io } fails { amqp.Error } {
+    if std.tasks.scope_cancelled() { fail .Cancelled }
     let ch = conn.create_channel()?
     defer ch.close()
     s.declare(ch)?
@@ -141,6 +154,12 @@ priv fn pull<T: std.Json>(
             }
         }
     }
+    // The passive queue check can itself outlast a cancellation request.
+    // Once settlement starts its outcome may be ambiguous, so only check here.
+    if std.tasks.scope_cancelled() {
+        r.disposition = .Cancelled
+        return .Some(move r)
+    }
     let sent = match action {
         .Ack => try ch.ack(delivery),
         .Reject => try ch.nack(delivery, amqp.NackOptions { requeue: false }),
@@ -173,6 +192,7 @@ pub fn receive<T: std.Json>(
     let generation: u64 = 0
     let attempt: u64 = 0
     loop {
+        if std.tasks.scope_cancelled() { fail .Cancelled }
         attempt += 1
         let result: Result<Option<Receipt>, amqp.Error> = match move (try amqp.Connection.connect_with(config)) {
             .Ok(conn) => {
@@ -185,11 +205,7 @@ pub fn receive<T: std.Json>(
         match move result {
             .Ok(receipt) => return move receipt,
             .Err(error) => {
-                let delay_ms = reconnect_delay(state, attempt, error)?
-                let wait = std.sync.WaitFlag.new()
-                let _ = wait.wait_cancel(.Some(delay_ms * 1_000_000))
-                wait.close()
-                if std.tasks.scope_cancelled() { fail .Cancelled }
+                wait_backoff(reconnect_delay(state, attempt, error)?)
             },
         }
     }

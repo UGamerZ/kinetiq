@@ -19,13 +19,13 @@ flowchart LR
 
 ## Ownership and synchronization
 
-The engine owns a bounded MPMC channel per subscription, a close flag, a monotonic stop timestamp and two mutexes. Validation finishes before allocation.
+The engine owns a bounded MPMC channel per subscription, one small return channel for already settled copies, a close flag, a monotonic stop timestamp and two mutexes. Validation finishes before allocation.
 
-- Admission serializes publishers and stop. For each matched route it covers the capacity check, clone, nonblocking send and registration of the accepted copy. Large payloads can still delay other publishers and stop.
+- Admission serializes publishers and stop. For each matched route it covers the capacity check, clone, optional reclamation of one settled copy, nonblocking send and registration of the accepted copy. Large payloads can still delay other publishers and stop.
 - Progress serializes terminal updates, the shared count of settled work and diagnostic counters. Workers increment separate per-route atomics for takes and actual handler attempts. A worker releases the channel lock before recording the take. Its queue slot stays logically reserved through this transition. Workers need no admission lock to account for a delivery. Callbacks run outside both locks.
 - When both locks are needed, take admission first. Snapshots hold both so that an immediate completion cannot appear without its corresponding admission. A snapshot reads the take count around the attempt count, repeating only if a new take intervened. A worker cannot finish while progress is locked, so at most one new take per worker can intervene. The publisher refreshes the cached settlement count on budget exhaustion and the cached take count on route exhaustion. Stale values can only overestimate use. See [ADR 0007](adr/0007-serial-qa.md).
 
-One scoped fork per worker drains its channel. A joined alarm observes close and cancels the worker scope on deadline. A separate alarm exists only for an invocation with an explicit timeout. The worker remains responsible until the handler returns. Every worker task is joined, and a final residual sweep accounts for queued items after cancellation. The caller consumes the engine once with `release`. An outstanding reservation at release is a programming error. No state lock spans handlers, sleeps, observer calls or I/O.
+One scoped fork per worker drains its channel. A joined alarm observes close and cancels the worker scope on deadline. A separate alarm exists only for an invocation with an explicit timeout. The worker remains responsible until the handler returns. Every worker task is joined, and a final residual sweep accounts for queued items after cancellation. The worker group also empties the [return channel](adr/0009-deferred-destruction.md) before reporting Stopped. The caller consumes the engine once with `release`. An outstanding reservation at release is a programming error. No state lock spans handlers, sleeps, observer calls or I/O.
 
 ## Modules
 

@@ -1,6 +1,8 @@
 # Security policy
 
-Treat this build as an experimental local preview. Use trusted source, payloads and test data. Keep secrets out of event bodies, logs, reports, command lines and examples. A bounded message count cannot prevent memory pressure from an oversized message. Limit sizes at ingress. Avoid untrusted input and production credentials.
+Treat this build as an experimental release candidate. Use trusted source, payloads and test data. Keep secrets out of event bodies, logs, reports, command lines and examples. A bounded message count cannot prevent memory pressure from an oversized message. Limit sizes at ingress. Avoid untrusted input and production credentials.
+
+Treat event IDs as data. The RabbitMQ demo prints only short ASCII identifiers with letters, digits, dots, underscores or hyphens. Apply equivalent controls to your own logs. Validate application-level constraints such as finite numbers before encoding. A round trip through a custom JSON codec can change values even if decoding succeeds. The mandatory return check retains one bounded batch of bodies for comparison. Set both the window and byte limit to match the available memory.
 
 ## Reporting
 
@@ -8,7 +10,7 @@ Use the repository's private security reporting channel if available. Otherwise,
 
 ## Trust and supply chain
 
-- Only the current preview is assessed. No support window or backports are guaranteed. The proposed project license is MIT, pending owner approval before release.
+- Only the current candidate is assessed. No support window or backports are guaranteed. The proposed project license is MIT, pending owner approval before release.
 - The Core uses Blood's bundled standard library. Blood is [MIT licensed](https://github.com/anomalyco/blood/blob/v0.0.28/LICENSE). Review its [third-party notices](https://github.com/anomalyco/blood/blob/v0.0.28/THIRD-PARTY-NOTICES.md) and the Unicode license shipped with the compiler before redistribution. Clang is a host prerequisite.
 - The isolated model uses the MIT-licensed first-party `verify` package from that same release. The separate broker harness pins [amqp.blood 0.2.0](https://github.com/infinitytmbots/amqp.blood/blob/bc7b6aa00649a130ac9950269734cf713ec6d738/LICENSE) (MIT), and Blood’s first-party `tls` and `tls.io`. Review the client’s [security limitations](https://github.com/infinitytmbots/amqp.blood/blob/bc7b6aa00649a130ac9950269734cf713ec6d738/SECURITY.md). Neither optional graph is fetched by a local Core consumer.
 - The setup script verifies new archives against pinned SHA-256 values from the official 0.0.28 release. Use a private installation path. An existing installation and local build caches are trusted. Review manifests, grants, lock changes and CI scripts before running code.

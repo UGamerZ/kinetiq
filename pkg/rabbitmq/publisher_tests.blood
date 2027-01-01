@@ -1,0 +1,102 @@
+namespace kinetiq_rabbitmq
+
+@tag("publisher")
+test "configured publication refuses infinite timeouts before reaching a live destination" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("publisher_limits")
+        s.declare(ch)?
+        let .Some(url) = std.sys.Env.var("KINETIQ_AMQP_URL") else { fail amqp.Error.Config("missing broker URL") }
+        let config = amqp.Config.from_url(url)?
+        let event = sample(s, 1)
+        let invalid = config.clone()
+        invalid.timeout_ms = 0
+        assert (try publish_configured(.Some(invalid), s.route, event)) is .Err(.Malformed)
+        let no_connect_limit = config.clone()
+        no_connect_limit.connection_timeout_ms = 0
+        assert (try publish_configured(.Some(no_connect_limit), s.route, event)) is .Err(.Malformed)
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+        assert publish_configured(.Some(config), s.route, event)? == .Confirmed
+        assert ch.queue_declare_passive(s.queue())?.message_count == 1
+    }
+}
+
+priv fn publisher_properties(id: str, position: u64) -> amqp.Properties {
+    amqp.Properties {
+        delivery_mode: .Some(.Persistent), content_type: .Some("application/json"),
+        message_id: .Some(id.clone()), correlation_id: .Some("$position"),
+    }
+}
+
+@tag("publisher")
+test "lost confirm preserves an earlier mandatory return, ACK and NACK on the closed channel" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_confirm_channel()?
+        defer ch.close()
+        let s = subscription("partial_confirms")
+        let exchange = s.route.exchange()
+        ch.exchange_declare(exchange, "direct")?
+        let events = [sample(s, 0), sample(s, 0), sample(s, 2), sample(s, 3), sample(s, 4)]
+        let bodies = Vec.new<str>()
+        for event in events { bodies.push(encode(s.route, event)?) }
+        let tags = Vec.new<u64>()
+        // Force four different broker outcomes on one confirm channel. Wait
+        // for the first three individually but leave Basic.Return buffered.
+        for i in 0..4 {
+            if i == 1 {
+                let args = amqp.Table.new().with("x-max-length", 1i32).with("x-overflow", "reject-publish")
+                ch.queue_declare(s.queue(), amqp.QueueDeclareOptions { arguments: args })?
+                ch.queue_bind(s.queue(), exchange, s.route.key.name)?
+            }
+            if i == 3 { ch.exchange_delete(exchange)? }
+            let props = publisher_properties(events[i].event_id, i)
+            let tag = ch.publish(exchange, s.route.key.name, bodies[i], props, true)?
+            tags.push(tag)
+            if i < 2 { ch.wait_for_confirm(tag)? }
+            if i == 2 { assert (try ch.wait_for_confirm(tag)) is .Err(.Nacked(_)) }
+        }
+        // Publishing to the now missing exchange closes this channel. The
+        // fifth item was never attempted. The first two even share an ID.
+        let statuses = Vec.filled<kinetiq.Confirmation>(5, .Unknown)
+        statuses[4] = .Rejected
+        let results = resolve_window(ch, events, bodies, tags, move statuses)
+        assert !ch.is_open() && ch.unconfirmed() == [tags[3]]
+        assert results == [.Unroutable, .Confirmed, .Rejected, .Unknown, .Rejected]
+        let inspect = conn.create_channel()?
+        defer inspect.close()
+        assert inspect.queue_declare_passive(s.queue())?.message_count == 1
+    }
+}
+
+@tag("publisher")
+test "mismatched returns cannot steal another ID or hide a later return without a send tag" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_confirm_channel()?
+        defer ch.close()
+        let s = subscription("return_positions")
+        let exchange = s.route.exchange()
+        ch.exchange_declare(exchange, "direct")?
+        let events = [sample(s, 0), sample(s, 1), sample(s, 2), sample(s, 3)]
+        let bodies = Vec.new<str>()
+        for event in events { bodies.push(encode(s.route, event)?) }
+        let tags = Vec.new<u64>()
+        for i in 0..events.len() {
+            // One wrong ID, one wrong body, then two correctly returned items.
+            let props = publisher_properties(events[if i == 0 { 1 } else { i }].event_id, i)
+            let body = bodies[if i == 1 { 0 } else { i }]
+            let tag = ch.publish(exchange, s.route.key.name, body, props, true)?
+            // Model the missing tag a send timeout leaves at the end of a window.
+            if i < 3 { tags.push(tag) }
+        }
+        let statuses = Vec.filled<kinetiq.Confirmation>(4, .Unknown)
+        let results = resolve_window(ch, events, bodies, tags, move statuses)
+        assert results == [.Unknown, .Unknown, .Unroutable, .Unroutable]
+    }
+}

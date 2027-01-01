@@ -36,6 +36,8 @@ For multiple typed engines, call [`validate_topology(groups)`](../pkg/core/topol
 | `e.stop()` | True only on transition from Running to Draining |
 | `kinetiq.release(move e)` | Consumes state and queues after work has settled |
 
+Each accepted route owns a separate clone. The pending limit counts queued and active work. Completed clones can take additional space. After settlement an engine can defer destruction of up to `min(pending, 4)` copies until a later publication or the end of `serve`. This is a count bound. Limit the payload size at ingress and account for shared backing storage. See [ADR 0009](adr/0009-deferred-destruction.md).
+
 Publish borrows the envelope. The ordinary receipt owns its results. To avoid allocating a fresh vector on every call in a loop, declare `let targets = Vec.new<kinetiq.Target>()` once per producer and pass `mut targets` to `try_publish_into`. Each call clears and refills the vector, even for a complete refusal. Inspect it before the next call. Retain a copy when individual results must outlive the buffer. See the [mixed-route example test](../pkg/testing/contract_tests.blood).
 
 Each target carries `id` and `status`. An unmatched offer returns Rejected with one target containing the requested ID or an empty string for broadcast. Its status is NoRoute while Running and Closed in Configuring, Draining and Stopped. The engine counts one rejection and emits a notice with empty labels and version zero.
