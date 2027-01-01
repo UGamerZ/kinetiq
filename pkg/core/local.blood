@@ -209,7 +209,7 @@ priv fn admit<T: std.Portable + std.Clone>(mut s: State, e: Engine<T>, event: En
     // A sender holds the only admission lock. Receivers can only free space.
     // This thread's allocation delta is a disposal hint only. Keep the
     // common small case off the return channel. Drop very large copies
-    // promptly, even if a publisher never returns. See ADR 0009.
+    // promptly, even if a publisher never returns.
     let before = std.perf.heap_bytes()
     let owned = event.clone()
     let after = std.perf.heap_bytes()

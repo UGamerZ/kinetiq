@@ -1,4 +1,4 @@
-"""Measure paired, clock-driven, single-consumer runs on a live queue."""
+"""Measure raw Channel, Core and reusable receipts on a live queue."""
 
 import argparse
 import csv
@@ -32,12 +32,8 @@ def output(*cmd):
 def sources():
     paths = [p for d in ("pkg/core", "sustained") for p in Path(d).glob("*.blood")
              if not p.name.endswith("_tests.blood")]
-    paths.extend(Path(p) for p in ["scripts/sustained.sh", "sustained/measure.py", "package.lock"])
-    paths.extend(Path(p) for p in ["scripts/build-previous.sh", "scripts/serial.sh",
-                                   "benchmarks/results/serial/reviewed-core.patch", "benchmarks/results/live/previous-core.patch"])
-    paths.extend(Path(p) for p in ["benchmarks/results/acceptance/restore.patch",
-                                   "benchmarks/results/serial/pre-gate-fixes.patch",
-                                   "benchmarks/results/serial/measured-inputs.patch"])
+    paths.extend(Path(p) for p in ["scripts/sustained.sh", "sustained/measure.py", "scripts/serial.sh",
+                                   "workspace.blood", "package.lock"])
     return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
 
 
@@ -56,9 +52,6 @@ def metadata(args):
         "commit": output("git", "rev-parse", "--verify", "HEAD"),
         "source_sha256": sources(),
         "binary_sha256": hashlib.sha256(args.binary.read_bytes()).hexdigest(),
-        "prior_sha256": hashlib.sha256(args.prior.read_bytes()).hexdigest() if getattr(args, "prior", None) else None,
-        "before_sha256": hashlib.sha256(args.before.read_bytes()).hexdigest() if args.before else None,
-        "original_sha256": hashlib.sha256(args.original.read_bytes()).hexdigest() if args.original else None,
         "os": platform.platform(), "cpu": cpu, "logical_cpus": os.cpu_count(),
         "affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
         "clock_ticks_per_second": os.sysconf("SC_CLK_TCK"),
@@ -98,10 +91,7 @@ def load_counters():
 
 
 def measure(args, size, engine, trial):
-    baseline = engine in ("original", "before", "prior")
-    binary = getattr(args, engine) if baseline else args.binary
-    mode = "core" if baseline else engine
-    command = [str(binary), mode, str(size), str(args.warmup_ms), str(args.duration_ms)]
+    command = [str(args.binary), engine, str(size), str(args.warmup_ms), str(args.duration_ms)]
     start_load = load_counters()
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     start = monotonic_ns()
@@ -149,23 +139,15 @@ def summary(rows, sizes, engines):
               f" deliveries/s   ({ratio:.1%})", flush=True)
         print(f"  reused targets {pair['reuse']:,.0f} deliveries/s  "
               f"({pair['reuse'] / pair['raw']:.1%} of raw)", flush=True)
-        if "prior" in pair:
-            print(f"  change vs prior {pair['core'] / pair['prior'] - 1:+.1%}", flush=True)
-        if "before" in pair:
-            print(f"  before {pair['before']:,.0f} deliveries/s   "
-                  f"change {pair['core'] / pair['before'] - 1:+.1%}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--before", type=Path, help="same harness compiled against an earlier Core")
-    parser.add_argument("--prior", type=Path, help="previous acceptance candidate executable")
-    parser.add_argument("--original", type=Path, help="additional pre-review baseline executable")
     parser.add_argument("--smoke", action="store_true", help="one short validation per case")
     parser.add_argument("--warmup", type=float, default=5, help="warm-up in seconds")
     parser.add_argument("--seconds", type=float, default=20, help="measured seconds per process")
-    parser.add_argument("--runs", type=int, default=5, help="paired repetitions per payload")
+    parser.add_argument("--runs", type=int, default=6, help="rotations of all three modes per payload")
     parser.add_argument("--bytes", type=int, nargs="+", choices=[64, 1024, 16384],
                         default=[64, 1024, 16384], help="payload sizes")
     parser.add_argument("--output", type=Path, help="new directory for CSV and metadata")
@@ -178,15 +160,6 @@ def main():
         parser.error("duplicate size")
     args.binary = args.binary.resolve(strict=True)
     engines = ["raw", "core", "reuse"]
-    if args.prior:
-        args.prior = args.prior.resolve(strict=True)
-        engines.insert(1, "prior")
-    if args.before:
-        args.before = args.before.resolve(strict=True)
-        engines.insert(1, "before")
-    if args.original:
-        args.original = args.original.resolve(strict=True)
-        engines.insert(1, "original")
     args.warmup_ms = round(args.warmup * 1000)
     args.duration_ms = round(args.seconds * 1000)
     if args.output:

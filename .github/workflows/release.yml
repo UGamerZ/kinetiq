@@ -24,6 +24,5 @@ jobs:
       - name: Check local release materials
         run: |
           scripts/check-materials.sh
-          scripts/check-recordings.sh
           git rev-parse HEAD
           echo "Owner review remains necessary for the license, benchmark evidence, broker gate and limitations." >> "$GITHUB_STEP_SUMMARY"

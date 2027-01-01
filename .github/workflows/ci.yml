@@ -56,9 +56,6 @@ jobs:
           if [[ "$GITHUB_REPOSITORY" == 'UGamerZ/kinetiq' ]]; then
             scripts/external.sh --tag --github
           fi
-      - name: Verify benchmark data and source fingerprints
-        if: runner.os == 'Linux'
-        run: scripts/check-recordings.sh
       - name: Check native tests with guards on both sides of allocations
         if: runner.os == 'Linux'
         run: scripts/test.sh --guard

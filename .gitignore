@@ -4,7 +4,11 @@
 !.env.example
 __pycache__/
 *.pyc
+*.log
+*.out
 /measurements/
+/benchmarks/results/
+/sustained/results/
 /build/
 /bin/
 /hello_events

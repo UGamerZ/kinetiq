@@ -27,7 +27,7 @@ For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/ext
 
 ## Install Core from Git
 
-From the root of this checkout, with Blood 0.0.30 on PATH, build a standalone application using the public revision that produced the [candidate measurements](docs/review-benchmarks.md). The application needs Stdio for its output. Core receives only Clock and Scheduler.
+From the root of this checkout, with Blood 0.0.30 on PATH, build a standalone application using a pinned public revision. The application needs Stdio for its output. Core receives only Clock and Scheduler.
 
 ```sh
 (
@@ -90,7 +90,7 @@ The example fills a finite batch before draining. In a streaming application, fo
 
 ## Performance
 
-The [Blood 0.0.30 comparison](docs/review-benchmarks.md) measured complete deliveries over six 20-second trials per mode and size. Ordinary Core reached **86.2%, 176.4% and 204.1%** of raw Channel throughput at 64 B, 1 KiB and 16 KiB on one Linux host. [Where copies are released](docs/adr/0009-deferred-destruction.md) affects scheduling and heap costs. Against the previous candidate, Core throughput increased at all three sizes. End-to-end p99 increased at 64 B and 16 KiB and fell at 1 KiB. [Two short burst profiles](docs/adr/0012-paused-consumer.md) fell below the 70% reference. With consumption paused and 936 of 1,000 offers refused, Core reached 65.9% of raw across 100 additional pairs. Results vary across runs. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
+See the [benchmark summary and methodology](docs/benchmarks.md) for throughput, tail latency and behavior under overload. Measure your own handlers, payloads and queue limits before sizing a deployment.
 
 ## Development
 
@@ -102,7 +102,6 @@ scripts/test.sh --model
 scripts/external.sh
 scripts/bench.sh --smoke
 scripts/sustained.sh --smoke
-scripts/check-recordings.sh
 ```
 
-[Test coverage](docs/testing.md) · [Architecture](docs/architecture.md) · [API](docs/api.md) · [Semantics](docs/semantics.md) · [Transport contract](docs/transport-contract.md) · [Sustained measurements](docs/sustained.md) · [Burst benchmarks](docs/benchmarks.md) · [Memory stress](docs/stress.md) · [Platform matrix](docs/compatibility.md) · [Release notes](docs/release-notes.md) · [Contributing](CONTRIBUTING.md) · [MIT license proposal](LICENSE)
+[Test coverage](docs/testing.md) · [Architecture](docs/architecture.md) · [API](docs/api.md) · [Semantics](docs/semantics.md) · [Transport contract](docs/transport-contract.md) · [Memory stress](docs/stress.md) · [Platform matrix](docs/compatibility.md) · [Release notes](docs/release-notes.md) · [Contributing](CONTRIBUTING.md) · [MIT license proposal](LICENSE)

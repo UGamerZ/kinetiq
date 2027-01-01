@@ -20,4 +20,4 @@ Keep Core free of unsafe code, FFI, network dependencies and ambient application
 
 In a pull request, describe the changed guarantee, failure paths, checks actually run and any limitations. Note migration steps for incompatible API changes. Keep dependencies and capability grants minimal. Do not include generated executables, caches, credentials or real payloads. Follow [SECURITY.md](SECURITY.md) for sensitive issues.
 
-For release review, the [verification script](scripts/verify-results.py) compares the saved samples to the sources being reviewed. Follow the [sustained](docs/sustained.md) and [burst](docs/benchmarks.md) procedures when measuring a new revision. Keep the previous source fingerprints with any historical comparisons.
+Keep generated measurements in the ignored `measurements/` directory. Run [the benchmark suite](docs/benchmarks.md) for performance changes. Include the tested revision, conditions and a summary of the trade-offs in the review. Keep raw data, profiles and logs outside Git. For a release, attach the verified archive separately and link to it from the summary.

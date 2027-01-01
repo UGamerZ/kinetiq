@@ -21,15 +21,6 @@ The [first model](admission_tests.blood) enumerates the interleavings of two one
 
 The invariant checks that each accepted, unfinished ID is present in exactly one queue or worker slot, that all other IDs are absent and that the reservation count matches ownership without exceeding the budget. A deliberately faulty transition that clears the queue on close must violate the ownership invariant. These checks concern the model. Runtime wakeups, scheduling, ownership code generation, retries and real handler effects still need native tests.
 
-| Capacity | Pending limit | Reachable states |
-| ---: | ---: | ---: |
-| 1 | 1 | 132 |
-| 1 | 2 | 158 |
-| 2 | 1 | 132 |
-| 2 | 2 | 132 |
-
-Both tests passed on Linux x86-64 in each engine. The extra states at capacity one and budget two arise because an offer can see a full queue or occupy a newly available slot while a worker holds the first event.
-
 ## Admission credits shared by two routes
 
 The [second model](credits_tests.blood) follows the admission and progress counters in [Core](../pkg/core/local.blood). Each route has one publisher, one queue and one worker. Each publisher makes one more offer than its queue can hold. Both routes compete for a single pending budget. Rejections count as offers. The model checks all interleavings of these steps.
@@ -41,17 +32,6 @@ The [second model](credits_tests.blood) follows the admission and progress count
 
 Independent occupancy counts check the cached decision. No queue may overflow, pending work includes every running worker, and a refusal must correspond to a full logical queue or exhausted global budget. The cached counters may lag but must never decrease or exceed the real counts. Per-route posted acceptances plus any send awaiting Post must equal queued, running and finished deliveries combined.
 
-| Capacity per route | Offers per route | Pending limit | Reachable states |
-| ---: | ---: | ---: | ---: |
-| 1 | 2 | 1 | 178 |
-| 1 | 2 | 2 | 336 |
-| 1 | 2 | 3 | 338 |
-| 2 | 3 | 1 | 619 |
-| 2 | 3 | 2 | 1,951 |
-| 2 | 3 | 3 | 2,803 |
-
 The mutation test uses one offer per route and one pending credit. Counting a take as a settlement lets the second route accept while the first worker is still active. The test requires a pending-budget violation specifically.
 
 The model covers the running phase. It treats the capacity decision and successful channel insertion as one step. Once a publisher has found available global budget, concurrent workers can only make more budget available. The model abstracts this interval and combines dequeue and progress accounting into one logical take. Terminal outcomes are equivalent for returning credits. Retries retain the worker slot. The model omits actual channel behavior, multiple workers on one route, the gap between physical receive and progress accounting, shutdown, timing, and metrics reads during contention. The [native tests](../pkg/testing/additional_tests.blood) exercise these implementation details. Neither model proves the compiled implementation correct.
-
-The second model exhausted all six state spaces (6,225 states summed across configurations) and detected the deliberately premature credit release. On Linux x86-64 with Blood 0.0.30, the combined suite passed 4/4 tests in the VM and 4/4 natively with verdict caching disabled. Both negative cases are expected counterexamples asserted by passing tests.
