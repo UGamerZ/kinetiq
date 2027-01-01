@@ -2,7 +2,7 @@
 
 ## Development tools
 
-Use Linux x86-64 (Haswell or AMD Zen or newer, glibc 2.27+, Clang 16+) or macOS 15+ on Apple silicon with Apple Clang 17+ from Xcode Command Line Tools. Linux arm64 requires Clang 18+. Use a POSIX shell, Bash, Git, curl, tar, sha256sum or shasum, and Python 3.10+ for the measurement scripts. The installer pins the [Blood 0.0.30 release](https://github.com/anomalyco/blood/releases/tag/v0.0.30). It checks the SHA-256 digest before extracting a new compiler alongside its standard library. It reuses an existing matching version in the destination and refuses to overwrite an incompatible install. Set `BLOOD_HOME` to a private unused absolute path to override the default `$HOME/.local/kinetiq-blood-0.0.30`.
+Use Linux x86-64 (Haswell or AMD Zen or newer, glibc 2.27+, Clang 16+) or macOS 15+ on Apple silicon with Apple Clang 17+ from Xcode Command Line Tools. Linux arm64 requires Clang 18+. Use a POSIX shell, Bash, Git, curl, tar, sha256sum or shasum, and Python 3.10+ for the test runners and measurement scripts. The installer pins the [Blood 0.0.30 release](https://github.com/anomalyco/blood/releases/tag/v0.0.30). It checks the SHA-256 digest before extracting a new compiler alongside its standard library. It reuses an existing matching version in the destination and refuses to overwrite an incompatible install. Set `BLOOD_HOME` to a private unused absolute path to override the default `$HOME/.local/kinetiq-blood-0.0.30`.
 
 From the repository root, with Clang already available, run the following.
 

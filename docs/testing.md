@@ -1,6 +1,6 @@
 # What the checks prove
 
-Run the commands below with Blood 0.0.30 on PATH. Use Python 3 for the test runners. [The verifier](../scripts/blood_suite.py) requires a fresh verdict for each distinct test, the requested engine and guard mode, and the full expected case count. Six verifier tests run before the workspace suite. Refusals, timeouts, skipped tests and discovery below the checked minimum fail the run. A VM run of a pure case, or a repeat at another thread count, exercises the same test again.
+Run the commands below with Blood 0.0.30 on PATH. Use Python 3.10+ for the test runners. [The verifier](../scripts/blood_suite.py) requires a fresh verdict for each distinct test, the requested engine and guard mode, and the full expected case count. Six verifier tests run before the workspace suite. Refusals, timeouts, skipped tests and discovery below the checked minimum fail the run. A VM run of a pure case, or a repeat at another thread count, exercises the same test again.
 
 | Command | Coverage |
 |---|---|

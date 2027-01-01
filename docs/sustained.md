@@ -1,6 +1,6 @@
 # Sustained dispatch on live queues
 
-The [latest series](rc30-benchmarks.md) compares four Core builds, raw Channel and caller-owned receipts across 108 processes. The [prior candidate](acceptance-benchmarks.md) is one of those builds. The tables below retain the earlier experiments.
+The [latest series](review-benchmarks.md) compares four Core builds, raw Channel and caller-owned receipts across 108 processes. The [prior candidate](acceptance-benchmarks.md) is one of those builds. The tables below retain the earlier experiments.
 
 ## Earlier serial Linux results
 

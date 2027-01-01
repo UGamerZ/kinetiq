@@ -1,4 +1,4 @@
-"""Repeat the two short profiles that fell below the reference in the RC run."""
+"""Repeat the historically variable short profiles or both paused-consumer workloads."""
 import argparse
 import json
 import os
@@ -10,6 +10,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--saturation", action="store_true", help="repeat saturation1k and saturation")
     args = parser.parse_args()
     if os.environ.get("BLOOD_THREADS") != "4":
         parser.error("Set BLOOD_THREADS=4 to match the short burst matrix")
@@ -18,7 +19,8 @@ def main():
     harness = run_path("benchmarks/measure.py")
     # The same list drives both measurement and summarization in this process.
     cases = harness["CASES"]
-    cases[:] = [case for case in cases if case[0] in ("single64", "retry10")]
+    selected = ("saturation1k", "saturation") if args.saturation else ("single64", "retry10")
+    cases[:] = [case for case in cases if case[0] in selected]
     info = harness["metadata"](100)
     data = []
     for trial in range(1, 101):

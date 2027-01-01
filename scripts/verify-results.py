@@ -106,7 +106,7 @@ def compare_pairs(values, baseline, name):
           f"{hits}/{len(ratios)} at least 70%")
 
 
-def verify(directory, size=None, *, repeat=False):
+def verify(directory, size=None, *, repeat=None):
     live = size is not None
     meta = json.loads((directory / "environment.json").read_text())
     check_sources(meta, live)
@@ -134,7 +134,12 @@ def verify(directory, size=None, *, repeat=False):
         require(meta["warmup_events"] == 1000 and meta["repeats"] == runs and
                 meta["build_flags"] == "--frozen build benchmarks.main --opt 3", "wrong burst settings")
         engines = ["raw", "core"]
-        profiles = ["single64", "retry10"] if repeat else list(BURSTS)
+        if repeat == "saturation":
+            profiles = ["saturation1k", "saturation"]
+        elif repeat == "repeat":
+            profiles = ["single64", "retry10"]
+        else:
+            profiles = list(BURSTS)
 
     groups = {(p, e): [] for p in profiles for e in engines}
     samples = list(rows(directory / "samples.csv"))
@@ -253,15 +258,33 @@ def broker(directory):
     print(f"{directory} • 500 round trips • {speed:.2f} median deliveries/s")
 
 
+def verify_phases(directory):
+    header = "iteration,setup_ns,fill_ns,reject_ns,drain_ns,elapsed_ns,clock_ns,copy_ns,threads"
+    for engine in ("raw", "core"):
+        for trial in (1, 2):
+            path = directory / f"phases-{engine}-{trial}.csv"
+            with path.open(newline="") as stream:
+                rows = list(csv.reader(stream))
+            require(len(rows) == 1001 and rows[0] == header.split(","), f"{path} invalid sample count or header")
+            for i, row in enumerate(rows[1:], 1):
+                require(len(row) == 9, f"{path}:{i} invalid column count")
+                numbers = list(map(int, row))
+                require(numbers[0] == i and numbers[-1] == 4 and min(numbers[1:8]) > 0 and
+                        sum(numbers[1:5]) == numbers[5], f"{path}:{i} invalid phase times or run settings")
+    print(f"{directory} • 4000 timed cycles")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", type=Path, help="live directory or one of its size subdirectories")
     parser.add_argument("--bursts", type=Path, help="review-bursts directory")
     parser.add_argument("--repeat", type=Path, help="100 paired repetitions of single64 and retry10")
+    parser.add_argument("--repeat-saturation", type=Path, help="100 pairs per paused-consumer profile")
+    parser.add_argument("--phases", type=Path, help="paused-consumer diagnostic timing records")
     parser.add_argument("--broker", type=Path, help="broker round-trip directory")
     parser.add_argument("--allocator", type=Path, help="recorded short and long glibc comparisons")
     args = parser.parse_args()
-    if not (args.live or args.bursts or args.repeat or args.broker or args.allocator):
+    if not (args.live or args.bursts or args.repeat or args.repeat_saturation or args.phases or args.broker or args.allocator):
         parser.error("provide at least one results directory")
     jobs = []
     if args.live:
@@ -273,6 +296,10 @@ def main():
         jobs.append((args.bursts, None))
     if args.repeat:
         jobs.append((args.repeat, "repeat"))
+    if args.repeat_saturation:
+        jobs.append((args.repeat_saturation, "saturation"))
+    if args.phases:
+        jobs.append((args.phases, "phases"))
     if args.broker:
         jobs.append((args.broker, "broker"))
         if (args.broker / "isolated").is_dir():
@@ -284,8 +311,10 @@ def main():
         try:
             if size == "broker":
                 broker(directory)
-            elif size == "repeat":
-                verify(directory, repeat=True)
+            elif size in ("repeat", "saturation"):
+                verify(directory, repeat=size)
+            elif size == "phases":
+                verify_phases(directory)
             elif size == "allocator":
                 verify_allocator(directory)
             else:

@@ -2,6 +2,8 @@
 
 [Measured source `96c4472`](https://github.com/UGamerZ/kinetiq/commit/96c4472d07c83946df33c1b25605ee8e51a8fbf7) · [All recordings](../benchmarks/results/rc30) · [Checksums](../benchmarks/results/rc30/recordings.sha256) · [Decision and controls](adr/0009-deferred-destruction.md)
 
+See the [post-review measurements](review-benchmarks.md) for the revised handler deadlines and full burst analysis.
+
 ## Sustained delivery
 
 Core completed **251,216,317** measured deliveries, exactly one for each admission in the ordinary Core runs. Core outperformed the previous candidate in 16 of 18 paired trials and met the 70% raw reference in all 18. The [earlier 16 KiB deficit](acceptance-benchmarks.md) against Reviewed was 24.6%. On the fixed compiler the new engine exceeded Reviewed by 67.8% and Prior by 118.4%. All six builds or modes check FIFO sequence, payload, counts and shutdown.

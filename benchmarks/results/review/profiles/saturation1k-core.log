@@ -1,0 +1,27 @@
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=2 captured=2 dropped=0 interval_us=1000 top=200
+ 50.00%         1  blood$std.sys.telemetry_sample_linux$ca4d622b0576a2ac64876826843ffe4d
+ 50.00%         1  libc.so.6!__mmap
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=1 captured=1 dropped=0 interval_us=1000 top=200
+100.00%         1  libc.so.6!syscall
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200
+PROF_TOTAL samples=0 captured=0 dropped=0 interval_us=1000 top=200

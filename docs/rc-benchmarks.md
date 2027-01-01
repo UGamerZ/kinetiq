@@ -1,6 +1,6 @@
 # Historical measurements on Blood 0.0.28
 
-See the [current comparison](rc30-benchmarks.md) for the fixed compiler.
+See the [current comparison](review-benchmarks.md) for the fixed compiler.
 
 [Measured source `099da19`](https://github.com/UGamerZ/kinetiq/commit/099da1915974f429e666725e8b64f964fb0bb94d) · [All recordings](../benchmarks/results/rc) · [Checksums](../benchmarks/results/rc/recordings.sha256) · [Decision and controls](adr/0009-deferred-destruction.md)
 

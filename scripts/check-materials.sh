@@ -26,6 +26,10 @@ required=(
     pkg/rabbitmq/package.blood pkg/rabbitmq/package.lock scripts/broker-workspace.blood.in
 
     # scripts/check-recordings.sh separately checks hashes and measurement values.
+    docs/review-benchmarks.md docs/adr/0012-paused-consumer.md
+    benchmarks/results/review/recordings.sha256
+    benchmarks/results/review/{live/64,live/1024,live/16384,bursts,repeat,saturation}/{environment.json,samples.csv,summary.csv}
+    benchmarks/results/review/rabbitmq/{roundtrips.csv,sources.sha256}
     benchmarks/results/rc30/recordings.sha256
     benchmarks/results/rc30/{live/64,live/1024,live/16384,bursts,repeat}/{environment.json,samples.csv,summary.csv}
     benchmarks/results/rc30/rabbitmq/{roundtrips.csv,sources.sha256}

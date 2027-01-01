@@ -3,7 +3,7 @@
 ```json
 {
   "candidate": "kinetiq 0.1.0",
-  "status": "Local post-review checks passed. Refresh CI and measurements on the changed runtime. Owner deferred release, license adoption and tag.",
+  "status": "Post-review Core and RabbitMQ release candidate verified on Blood 0.0.30. Owner deferred release, license adoption and tag.",
   "platform": "Debian 13 Linux x86_64",
   "toolchain": "Blood 0.0.30 #b47e811c, Clang 19.1.7",
   "completed_local": [
@@ -39,7 +39,11 @@
     "benchmarks/results/rc",
     "docs/adr/0011-blood-0030.md",
     "docs/rc30-benchmarks.md",
-    "benchmarks/results/rc30"
+    "benchmarks/results/rc30",
+    "docs/adr/0012-paused-consumer.md",
+    "docs/review-benchmarks.md",
+    "benchmarks/results/review",
+    "benchmarks/results/stress"
   ],
   "review": [
     "Reproduced and fixed success after an elapsed shutdown deadline",
@@ -121,13 +125,13 @@
     "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53092957206"
   },
   "ci": {
-    "measured_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53098573379",
-    "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53098573416"
+    "measured_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53105157700",
+    "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53105157709"
   },
   "measurements": {
-    "revision": "96c4472d07c83946df33c1b25605ee8e51a8fbf7",
-    "live": "108 processes, 251216317 measured ordinary Core deliveries completed. Ratios to raw 87.8%, 178.3%, 223.1%. 16 KiB +67.8% vs Reviewed.",
-    "bursts": "360 samples plus 400 repeated samples. All 12 primary medians at or above 70%.",
+    "revision": "13021e8c532293b0b7b8598706539fd6c3c6ee20",
+    "live": "All 262663088 ordinary Core admissions completed. 86.2%, 176.4% and 204.1% of raw. All 18 pairs exceeded 70%. Tail latency above Prior at 64 B and 16 KiB.",
+    "bursts": "360 observations plus 800 additional observations. Short 64 B burst 68.3%, then 96.1%. Paused 1000-offer run 67.7%, then 65.9%. See ADR 0012 and 4000 phase diagnostics.",
     "audit": "scripts/check-recordings.sh"
   },
   "commands": {
@@ -138,16 +142,27 @@
     "scripts/bench.sh --smoke": "24 cases passed",
     "scripts/sustained.sh --smoke": "9 current cases passed, 18 with historical builds",
     "scripts/broker.sh": "13 pure VM, 37 native and process checks passed",
-    "scripts/broker.sh --bench": "Five clients, 100 round trips each. Median 171.05/s",
+    "scripts/broker.sh --bench": "500 sequential round trips, median 158.90/s",
     "scripts/external.sh --git": "standalone Git dependency passed after declaring Clock and Scheduler in the Core and consumer manifests",
     "scripts/test.sh --release": "79/79 passed",
     "scripts/test.sh --model": "Empty cache, lock unchanged. 4 VM and 4 native passed including both expected counterexamples",
-    "scripts/check-recordings.sh": "Verified latest 108 sustained, 360 burst, 400 repeat samples and 500 broker round trips along with previous recordings",
+    "scripts/check-recordings.sh": "108 sustained, 360 bursts, 800 additional burst samples, 4000 timed cycles, 500 round trips and historical recordings",
     "scripts/external.sh --git --github": "Passed on Linux x86-64, Linux arm64 and macOS arm64 including a second cold fetch with an unchanged lock",
     "scripts/test.sh --guard": "79/79 passed in each of two modes",
     "python3 scripts/mutation-tests.py": "21 unchanged controls passed and all 25 injected faults triggered the intended assertions",
     "README.md": "Pinned candidate consumer and all three local examples checked",
-    "scripts/stress.sh --extended": "479232 verified deliveries, 234 RSS readings in three processes"
+    "scripts/stress.sh --extended": "479232 verified deliveries, 234 RSS readings in three processes",
+    "scripts/check-materials.sh": "Required artifacts present. Missing and empty fixtures rejected."
+  },
+  "pre_review_ci": {
+    "measured_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53098573379",
+    "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53098573416"
+  },
+  "pre_review_measurements": {
+    "revision": "96c4472d07c83946df33c1b25605ee8e51a8fbf7",
+    "live": "108 processes, 251216317 measured ordinary Core deliveries completed. Ratios to raw 87.8%, 178.3%, 223.1%. 16 KiB +67.8% vs Reviewed.",
+    "bursts": "360 samples plus 400 repeated samples. All 12 primary medians at or above 70%.",
+    "audit": "scripts/check-recordings.sh"
   }
 }
 ```

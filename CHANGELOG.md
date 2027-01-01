@@ -11,6 +11,10 @@
 
 ### Candidate review
 
+- Fixed attempt deadline polling on a saturated pool, pre-epoch time conversion and diagnostic field escaping.
+- Verified test execution per case, guarded against missing release files and checked broker message limits against the AMQP client.
+- Repeated all benchmark workloads, profiled two short cases below the reference and recorded the extended lifetime stress run on Blood 0.0.30.
+
 - Pinned Blood 0.0.30 for the compiler ownership and stack-probe fixes and refreshed the matching model and TLS packages. Arm64 builds now require Clang 18+ or Apple Clang 17+.
 
 - Added bounded publisher-side reclamation of settled copies and verification under concurrent publication, shutdown and cancellation.

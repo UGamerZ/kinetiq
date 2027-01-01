@@ -35,7 +35,7 @@ Each process warms up with 1,000 events, then measures one fixed burst. [ADR 000
 
 ## Acceptance run
 
-See [the current comparison](rc30-benchmarks.md#finite-bursts) for all 12 profiles and [the supplemental runs](adr/0010-burst-variance.md) for the two cases previously below the reference. The [earlier acceptance series](acceptance-benchmarks.md#finite-bursts) retains the 360 samples at `1b1ed80`.
+See [the current comparison](review-benchmarks.md#finite-bursts) for all 12 profiles and [the supplemental runs](adr/0010-burst-variance.md) for the two cases previously below the reference. The [earlier acceptance series](acceptance-benchmarks.md#finite-bursts) retains the 360 samples at `1b1ed80`.
 
 ## Serial Linux x86-64 run
 

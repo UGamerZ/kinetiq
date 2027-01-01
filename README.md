@@ -27,7 +27,7 @@ For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/ext
 
 ## Install Core from Git
 
-From the root of this checkout, with Blood 0.0.30 on PATH, build a standalone application using the public revision that produced the [candidate measurements](docs/rc30-benchmarks.md). The application needs Stdio for its output. Core receives only Clock and Scheduler.
+From the root of this checkout, with Blood 0.0.30 on PATH, build a standalone application using the public revision that produced the [candidate measurements](docs/review-benchmarks.md). The application needs Stdio for its output. Core receives only Clock and Scheduler.
 
 ```sh
 (
@@ -42,7 +42,7 @@ Package {
     entry: "hello_events.main"
     toolchain: "0.0.30"
     caps: [.Stdio, .Scheduler, .Clock]
-    deps: [Dep { name: "kinetiq", source: .Git { url: "https://github.com/UGamerZ/kinetiq.git", path: "pkg/core", rev: "96c4472d07c83946df33c1b25605ee8e51a8fbf7" }, caps: [.Clock, .Scheduler] }]
+    deps: [Dep { name: "kinetiq", source: .Git { url: "https://github.com/UGamerZ/kinetiq.git", path: "pkg/core", rev: "13021e8c532293b0b7b8598706539fd6c3c6ee20" }, caps: [.Clock, .Scheduler] }]
 }
 MANIFEST
   blood pkg lock
@@ -90,7 +90,7 @@ The example fills a finite batch before draining. In a streaming application, fo
 
 ## Performance
 
-The [Blood 0.0.30 comparison](docs/rc30-benchmarks.md) measured complete deliveries over six 20-second trials per mode and size. Ordinary Core reached **87.8%, 178.3% and 223.1%** of raw Channel throughput at 64 B, 1 KiB and 16 KiB on one Linux host. [Where copies are released](docs/adr/0009-deferred-destruction.md) affects scheduling and heap costs. Against the previous candidate, Core throughput increased at all three sizes. End-to-end p99 increased at 64 B and 1 KiB and fell at 16 KiB. Results vary across runs. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
+The [Blood 0.0.30 comparison](docs/review-benchmarks.md) measured complete deliveries over six 20-second trials per mode and size. Ordinary Core reached **86.2%, 176.4% and 204.1%** of raw Channel throughput at 64 B, 1 KiB and 16 KiB on one Linux host. [Where copies are released](docs/adr/0009-deferred-destruction.md) affects scheduling and heap costs. Against the previous candidate, Core throughput increased at all three sizes. End-to-end p99 increased at 64 B and 16 KiB and fell at 1 KiB. [Two short burst profiles](docs/adr/0012-paused-consumer.md) fell below the 70% reference. With consumption paused and 936 of 1,000 offers refused, Core reached 65.9% of raw across 100 additional pairs. Results vary across runs. For repeated publication, `try_publish_into` reuses the result vector. See [API and limits](docs/api.md).
 
 ## Development
 

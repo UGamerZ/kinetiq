@@ -10,6 +10,12 @@ verify_hashes() {
         shasum -a 256 -c "$1"
     fi
 }
+review=benchmarks/results/review
+verify_hashes "$review/recordings.sha256"
+python3 scripts/verify-results.py --live "$review/live" --bursts "$review/bursts" \
+    --broker "$review/rabbitmq" --repeat "$review/repeat" \
+    --repeat-saturation "$review/saturation" --phases "$review/profiles"
+verify_hashes "$review/rabbitmq/sources.sha256"
 verify_hashes benchmarks/results/stress/blood-0.0.30.sha256
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
