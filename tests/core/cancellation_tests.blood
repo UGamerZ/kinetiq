@@ -1,4 +1,4 @@
-namespace kinetiq_testing
+namespace kinetiq_core_tests
 
 // Expose a precise interleaving to the publisher. The observer must stay
 // paused even if the serving scope was just cancelled.
@@ -50,7 +50,7 @@ test "T08 cancellation closes intake before sweeping a nonempty route" {
             assert status == .Closed
         }
         let r = e.report()
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.accepted == 3 && r.cancelled == 3 && r.rejected == 1
         assert r.attempts == 1 && r.observer_errors == 0
     }
@@ -77,7 +77,7 @@ test "T08 external stop cancels a scheduled retry before the next attempt" {
             let stopped = e.stop()
             Pause.resume()
             let r = std.tasks.Task.join_ok(move job)
-            check_terminal(r)
+            kinetiq_testing.check_terminal(r)
             assert retrying && stopped && r.observer_errors == 0
             assert m.attempts == 1 && m.retries == 1 && m.in_flight == 1 && m.queued == 0
             assert r.accepted == 1 && r.cancelled == 1 && r.attempts == 1 && r.retries == 1
@@ -105,7 +105,7 @@ test "T09 cancellation before a Started observer returns skips side effects" {
             let stopped = e.stop()
             Pause.resume()
             let r = std.tasks.Task.join_ok(move job)
-            check_terminal(r)
+            kinetiq_testing.check_terminal(r)
             assert started && stopped && r.cancelled == 1 && r.observer_errors == 0
             assert calls.load(.Acquire) == 0
             assert r.attempts == 0 && r.retries == 0
@@ -125,7 +125,7 @@ test "T13 stop between fanout targets returns Accepted then Closed" {
             Pause.resume()
             let receipt = std.tasks.Task.join_ok(move publisher)
             let r = kinetiq.serve(e, ok)
-            check_terminal(r)
+            kinetiq_testing.check_terminal(r)
             assert first && stopped && receipt.status == .Partial
             assert receipt.targets.len() == 2
             assert receipt.targets[0].id == "first" && receipt.targets[0].status == .Accepted

@@ -16,7 +16,9 @@ required=(
     docs/adr/0005-benchmark-method.md
 
     # T13 publish/stop tests and T14 independent consumer.
-    pkg/testing/lifecycle_tests.blood pkg/testing/cancellation_tests.blood
+    tests/core/{package,lifecycle_tests,cancellation_tests}.blood
+    tests/diagnostics/{package,buffer_tests}.blood tests/internal/reclaim_tests.blood
+    tests/rabbitmq/integration_tests.blood
     workspace.blood package.lock pkg/core/package.blood scripts/external.sh
     examples/{hello_events,telemetry_pipeline,order_pipeline,rabbitmq_demo}/{package,main}.blood
     pkg/rabbitmq/package.blood pkg/rabbitmq/package.lock scripts/broker-workspace.blood.in
@@ -33,4 +35,14 @@ for file in "${required[@]}"; do
         status=1
     fi
 done
+
+# Blood downloads every source file in the selected package, including tests.
+while IFS= read -r -d '' file; do
+    case ${file##*/} in
+        *_tests.blood|*_spec.blood|tests.blood|*.blood.in) ;;
+        *) grep -Eq '^[[:space:]]*test[[:space:]]+"' "$file" || continue ;;
+    esac
+    printf 'Move test code out of the distributed package: %s\n' "$file" >&2
+    status=1
+done < <(find pkg -type f \( -name '*.blood' -o -name '*.blood.in' \) -print0)
 exit "$status"

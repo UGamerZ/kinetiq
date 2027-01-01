@@ -59,6 +59,10 @@ trap 'exit 1' HUP INT TERM
 cd "$stage"
 mkdir pkg examples
 cp -R "$root"/pkg/{core,rabbitmq} pkg/
+if [[ $mode != --check && $mode != --bench ]]; then
+    # Tests need private adapter helpers. Only the temporary test package includes them.
+    cp "$root"/tests/rabbitmq/*_tests.blood pkg/rabbitmq/
+fi
 cp -R "$root"/examples/rabbitmq_demo examples/
 cp "$root"/scripts/broker-workspace.blood.in workspace.blood
 mv pkg/rabbitmq/package.lock package.lock

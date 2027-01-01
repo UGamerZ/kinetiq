@@ -27,22 +27,23 @@ For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/ext
 
 ## Install Core from Git
 
-From the root of this checkout, with Blood 0.0.30 on PATH, build a standalone application using a pinned public revision. The application needs Stdio for its output. Core receives only Clock and Scheduler.
+Run this from a checkout of a commit available on GitHub, with Blood 0.0.30 on PATH. The standalone application pins that commit and selects only [Core](pkg/core). The application needs Stdio for its output. Core receives only Clock and Scheduler.
 
 ```sh
 (
   set -eu
+  rev=$(git rev-parse --verify HEAD)
   app=$(mktemp -d)
   cp examples/hello_events/main.blood "$app/"
   cd "$app"
   git init --quiet
-  cat > package.blood <<'MANIFEST'
+  cat > package.blood <<MANIFEST
 Package {
     name: "hello_events"
     entry: "hello_events.main"
     toolchain: "0.0.30"
     caps: [.Stdio, .Scheduler, .Clock]
-    deps: [Dep { name: "kinetiq", source: .Git { url: "https://github.com/UGamerZ/kinetiq.git", path: "pkg/core", rev: "13021e8c532293b0b7b8598706539fd6c3c6ee20" }, caps: [.Clock, .Scheduler] }]
+    deps: [Dep { name: "kinetiq", source: .Git { url: "https://github.com/UGamerZ/kinetiq.git", path: "pkg/core", rev: "$rev" }, caps: [.Clock, .Scheduler] }]
 }
 MANIFEST
   blood pkg lock

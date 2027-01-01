@@ -9,7 +9,7 @@
   "checks": {
     "scripts/check.sh": "workspace and examples passed",
     "scripts/test.sh --unit": "23 VM, 29 native passed",
-    "scripts/test.sh": "23 VM, 82 native, 59 repeated at 1/2/4 threads",
+    "scripts/test.sh": "23 VM, 82 native (77 workspace and 5 private queue tests), 69 repeated at 1/2/4 threads",
     "scripts/negative.sh": "6 expected compiler refusals for payloads, engine ownership and worker handlers",
     "scripts/test.sh --model": "4 VM and 4 native passed",
     "scripts/broker.sh --unit": "22 VM and 22 native passed without a broker",

@@ -95,10 +95,12 @@ def execute(work, pattern, *, fault=False):
 def main():
     with TemporaryDirectory(prefix="kinetiq-mutations-") as folder:
         work = Path(folder)
-        for member in ("pkg/core", "pkg/testing"):
+        for member in ("pkg/core", "pkg/testing", "tests/core"):
             shutil.copytree(ROOT / member, work / member)
+        for test in (ROOT / "tests/internal").glob("*_tests.blood"):
+            shutil.copy2(test, work / "pkg/core")
         (work / "workspace.blood").write_text(
-            'Workspace { members: ["pkg/core", "pkg/testing"], toolchain: "0.0.30" }\n')
+            'Workspace { members: ["pkg/core", "pkg/testing", "tests/core"], toolchain: "0.0.30" }\n')
         subprocess.run(["blood", "pkg", "lock"], cwd=work, check=True, timeout=45)
         controls = {pattern: execute(work, pattern) for pattern in sorted({m[-1] for m in MUTATIONS})}
         print(f"{len(controls)} unchanged native controls passed", flush=True)

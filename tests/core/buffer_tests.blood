@@ -1,4 +1,4 @@
-namespace kinetiq_testing
+namespace kinetiq_core_tests
 
 priv fn packet(seq: u64, bytes: u64) -> kinetiq.Envelope<Vec<u8>> {
     kinetiq.Envelope {
@@ -49,7 +49,7 @@ test "T04 T11 completed large copies do not consume pending capacity" {
             assert paused && stopped
             assert snapshot.completed == 7 && snapshot.queued == 0 && snapshot.in_flight == 1
             assert refused.targets[0].status == .Full
-            check_terminal(r)
+            kinetiq_testing.check_terminal(r)
             assert r.completed == 15 && r.rejected == 1 && r.retries == 1
             assert r.attempts == 16 && r.observer_errors == 0
         }
@@ -90,7 +90,7 @@ test "T02 T11 concurrent publishers preserve each copy across route workers" {
             std.tasks.Task.join_ok(move left)
             assert e.stop()
             let r = std.tasks.Task.join_ok(move job)
-            check_terminal(r)
+            kinetiq_testing.check_terminal(r)
             assert r.completed == 128 && r.retries == 26 && r.attempts == 154
             assert r.rejected == 0
         }

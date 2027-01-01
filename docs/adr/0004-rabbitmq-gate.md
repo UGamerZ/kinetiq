@@ -20,11 +20,11 @@ Run [`scripts/broker.sh`](../../scripts/broker.sh) from the repository root. The
 | Case | Required behavior |
 |---|---|
 | 1 | Separate publisher and consumer processes exchange and acknowledge a typed order. |
-| 2 | [Two subscriptions](../../pkg/rabbitmq/integration_tests.blood) receive the same IDs. Competing consumers split one queue. |
-| 3 | [Publisher checks](../../pkg/rabbitmq/publisher_tests.blood) distinguish confirms, mandatory returns, NACKs and uncertain outcomes. Suspending the broker forces a timeout without automatic resend. |
+| 2 | [Two subscriptions](../../tests/rabbitmq/integration_tests.blood) receive the same IDs. Competing consumers split one queue. |
+| 3 | [Publisher checks](../../tests/rabbitmq/publisher_tests.blood) distinguish confirms, mandatory returns, NACKs and uncertain outcomes. Suspending the broker forces a timeout without automatic resend. |
 | 4 | Killing a consumer during handling causes redelivery before a replacement acknowledges the order. |
 | 5 | Retry keeps the event ID and stops at the configured limit. Permanent and exhausted failures follow the dead-letter policy. |
-| 6 | Disconnect and [cancellation](../../pkg/rabbitmq/cancellation_tests.blood) release unacknowledged work. Recovery uses a fresh generation and refuses stale settlement. |
-| 7 | [Boundary tests](../../pkg/rabbitmq/boundary_tests.blood) enforce prefetch credit and the configured publication window under load. |
-| 8 | The broker limit fits the client. Malformed [Unicode](../../pkg/rabbitmq/unicode_tests.blood), invalid JSON, oversized bodies, unknown schemas and bad metadata bypass the handler and are rejected without requeue. |
+| 6 | Disconnect and [cancellation](../../tests/rabbitmq/cancellation_tests.blood) release unacknowledged work. Recovery uses a fresh generation and refuses stale settlement. |
+| 7 | [Boundary tests](../../tests/rabbitmq/boundary_tests.blood) enforce prefetch credit and the configured publication window under load. |
+| 8 | The broker limit fits the client. Malformed [Unicode](../../tests/rabbitmq/unicode_tests.blood), invalid JSON, oversized bodies, unknown schemas and bad metadata bypass the handler and are rejected without requeue. |
 | 9 | A clean workspace fetches locked dependencies, verifies the unchanged lock, checks, lints and builds the demo before integration tests. |

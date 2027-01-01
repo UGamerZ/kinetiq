@@ -4,7 +4,7 @@ Follow [packaging](packaging.md) to install Blood 0.0.30, activate it and create
 
 1. Open the typed engine and defer `kinetiq.release(move app)`. Validation precedes queue allocation. Start admission once.
 2. For short batches, publish within your capacity, stop and call `serve` to drain. The example deliberately separates admission from draining.
-3. For streams, fork `kinetiq.serve(app, handle)` inside a Blood task scope. Publish from the caller while the runner owns the consumer group. Inspect every receipt. End the stream with `app.stop()` and consume the task with `std.tasks.Task.join_ok(move job)`. Avoid a fallible exit between fork and join. See [the race and shutdown tests](../pkg/testing/lifecycle_tests.blood) and [the running benchmark](../benchmarks/local.blood) for complete working patterns.
+3. For streams, fork `kinetiq.serve(app, handle)` inside a Blood task scope. Publish from the caller while the runner owns the consumer group. Inspect every receipt. End the stream with `app.stop()` and consume the task with `std.tasks.Task.join_ok(move job)`. Avoid a fallible exit between fork and join. See [the race and shutdown tests](../tests/core/lifecycle_tests.blood) and [the running benchmark](../benchmarks/local.blood) for complete working patterns.
 4. Check `report.not_drained == 0` and reconcile `accepted == completed + failed + cancelled`. Inspect `sink_errors` and `observer_errors` separately. Release only after all publishers and workers have joined.
 
 ## Multiple event types
@@ -13,7 +13,7 @@ Run `blood --frozen run order_pipeline.main`. The [example](../examples/order_pi
 
 ## Handling overload
 
-For a `Partial` receipt, inspect `targets` in declaration order. For each `Full`, retain the original envelope and use `app.try_publish_to(target.id, event)` once capacity becomes available. Check the new receipt. Apply an upstream limit on attempts or propagate the refusal. A `Closed` target cannot reopen. A `NoRoute` needs a corrected binding or version. The [T05 example](../pkg/testing/contract_tests.blood) performs an addressed retry from a handler without resending to the first subscriber.
+For a `Partial` receipt, inspect `targets` in declaration order. For each `Full`, retain the original envelope and use `app.try_publish_to(target.id, event)` once capacity becomes available. Check the new receipt. Apply an upstream limit on attempts or propagate the refusal. A `Closed` target cannot reopen. A `NoRoute` needs a corrected binding or version. The [T05 example](../tests/core/contract_tests.blood) performs an addressed retry from a handler without resending to the first subscriber.
 
 ## Observing failures
 

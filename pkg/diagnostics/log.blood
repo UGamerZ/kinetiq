@@ -37,18 +37,3 @@ pub layer Buffered: kinetiq.Hooks, Buffer {
         std.sync.Shared.with_mutex(storage) { mut batch => std.mem.replace(mut batch, Batch {}) }
     }
 }
-
-@tag("native_unit")
-test "bounded log keeps event IDs out of labels and exposes overflow" {
-    provide { Buffered } {
-        let notice = kinetiq.Notice {
-            stage: .Started, event_id: "sensitive", attempt: 1, subscription_id: "a",
-            key: kinetiq.EventKey { name: "orders.paid", version: 1 }
-        }
-        for _ in 0..256 { assert kinetiq.Hooks.observe(notice) }
-        assert !kinetiq.Hooks.observe(notice)
-        let first = Buffer.drain()
-        assert first.lines.len() == 256 && !first.lines[0].contains("sensitive")
-        assert Buffer.drain().lines.is_empty()
-    }
-}

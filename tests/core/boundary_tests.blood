@@ -1,4 +1,4 @@
-namespace kinetiq_testing
+namespace kinetiq_core_tests
 
 priv fn schema(name: str, version: u64) -> kinetiq.EventKey {
     kinetiq.EventKey { name: name.clone(), version }

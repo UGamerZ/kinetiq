@@ -1,4 +1,4 @@
-namespace kinetiq_testing
+namespace kinetiq_core_tests
 
 test "T08 idle shutdown joins" {
     provide { kinetiq.Noop, std.tasks.PoolTasks } {
@@ -14,13 +14,13 @@ test "T08 idle shutdown joins" {
             let r = std.tasks.Task.join_ok(move job)
             assert started
             assert r.completed == 0
-            check_terminal(r)
+            kinetiq_testing.check_terminal(r)
         }
     }
 }
 
 test "T08 T09 filled queue deadline cancels waiting and queued deliveries" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let c = config("a")
         c.retry.initial_ms = 2000
         let e = kinetiq.open<u64>([c], kinetiq.Limits { shutdown_ms: 20 })?
@@ -31,11 +31,11 @@ test "T08 T09 filled queue deadline cancels waiting and queued deliveries" {
             let _ = e.stop()
             kinetiq.Outcome.Retryable("again")
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.cancelled == 64 && r.attempts == 1 && r.retries == 1
         assert r.elapsed_ms >= 20 && r.elapsed_ms < 2000
         let count: u64 = 0
-        for event in Tape.read().events {
+        for event in kinetiq_testing.Tape.read().events {
             if event.stage == .Cancelled { count += 1 }
         }
         assert count == 64
@@ -43,7 +43,7 @@ test "T08 T09 filled queue deadline cancels waiting and queued deliveries" {
 }
 
 test "T09 timeout is not rollback and never schedules a retry" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let c = config("deadline")
         c.timeout_ms = 1
         let e = kinetiq.open<u64>([c], kinetiq.Limits {})?
@@ -59,7 +59,7 @@ test "T09 timeout is not rollback and never schedules a retry" {
             let _ = gate.wait_cancel(.Some(1000000000))
             kinetiq.Outcome.Retryable("timeout")
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.cancelled == 1 && r.attempts == 1 && r.retries == 0
         assert side_effect.load(.Acquire) == 1
         assert (e.metrics("deadline") ?? kinetiq.Counters {}).handler_ns < 900000000
@@ -101,7 +101,7 @@ test "T13 simultaneous publishers and stop account for every offer" {
             let (count, valid) = std.tasks.Task.join_ok(move other)
             let r = std.tasks.Task.join_ok(move runner)
             assert valid
-            check_terminal(r)
+            kinetiq_testing.check_terminal(r)
             let final = e.report()
             assert final.completed == 100 + count && final.accepted == final.completed
             assert final.rejected == 1001 - count
@@ -130,7 +130,7 @@ test "bounded pending includes a running handler and rejects during drain" {
                 kinetiq.Outcome.Success
             } else { kinetiq.Outcome.Permanent("budget or shutdown violation") }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 1 && r.rejected == 3
     }
 }
@@ -148,7 +148,7 @@ test "T09 drain deadline interrupts cooperative work" {
             let _ = gate.wait_cancel(.Some(2000000000))
             kinetiq.Outcome.Success
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.elapsed_ms < 1800 && r.cancelled == 1
     }
 }
@@ -176,7 +176,7 @@ test "T03 T12 slots count separately from the queue during a burst" {
             }
             kinetiq.Outcome.Success
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert observed.load(.Acquire)
         assert r.completed == 4
     }

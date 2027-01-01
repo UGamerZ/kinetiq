@@ -1,7 +1,7 @@
-namespace kinetiq_testing
+namespace kinetiq_core_tests
 
 test "T08 enclosing scope cancels a blocked handler and full backlog" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let c = config("jobs")
         c.capacity = 4
         let e = kinetiq.open<u64>([c, config("idle")], kinetiq.Limits {})?
@@ -30,10 +30,10 @@ test "T08 enclosing scope cancels a blocked handler and full backlog" {
             assert ready && snapshot.queued == 4 && snapshot.in_flight == 1
         }
         let r = e.report()
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.accepted == 5 && r.cancelled == 5 && r.rejected == 1
         assert r.attempts == 1 && r.retries == 0
-        let prior = Tape.read()
+        let prior = kinetiq_testing.Tape.read()
         let ids = Vec.filled(5, 0u64)
         for event in prior.events {
             if event.stage == .Cancelled {
@@ -46,7 +46,7 @@ test "T08 enclosing scope cancels a blocked handler and full backlog" {
         assert !e.stop()
         let duplicate = kinetiq.serve(e, ok)
         assert duplicate.cancelled == r.cancelled && duplicate.elapsed_ms == r.elapsed_ms
-        assert Tape.read().events.len() == prior.events.len()
+        assert kinetiq_testing.Tape.read().events.len() == prior.events.len()
         assert e.try_publish(order(6)).targets[0].status == .Closed
     }
 }
@@ -62,7 +62,7 @@ test "T09 elapsed deadline does not depend on timer scheduling" {
             if e.expired() { kinetiq.Outcome.Success }
             else { kinetiq.Outcome.Permanent("expected an immediate deadline") }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.attempts == 1 && r.cancelled == 1
     }
 }
@@ -87,7 +87,7 @@ test "T09 handler timeout leaves a fresh scope for the next delivery" {
                 kinetiq.Outcome.Permanent("stale cancellation")
             } else { kinetiq.Outcome.Success }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.elapsed_ms < 2500 && r.cancelled == 1 && r.completed == 1
         assert r.attempts == 2 && r.retries == 0
     }
@@ -105,7 +105,7 @@ test "T08 idle subscribers cannot starve the final active subscription" {
             let _ = e.stop()
             kinetiq.Outcome.Success
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 1 && r.attempts == 1
     }
 }
@@ -143,7 +143,7 @@ test "T04 T08 one waiting slot remains available while the worker is occupied" {
             assert duplicate.phase == .Draining && duplicate.not_drained == 2
             assert duplicate.attempts == 1 && duplicate.completed == 0
             assert snapshot.queued == 1 && snapshot.in_flight == 1 && snapshot.rejected == 1
-            check_terminal(final)
+            kinetiq_testing.check_terminal(final)
             assert final.completed == 2 && final.attempts == 2 && final.rejected == 1
         }
     }
@@ -223,7 +223,7 @@ test "T03 T05 T12 coherent live counters under sustained pressure" {
             let stopped = e.stop()
             let final = std.tasks.Task.join_ok(move runner)
             assert stopped && left_ok && right_ok
-            check_terminal(final)
+            kinetiq_testing.check_terminal(final)
             assert final.rejected == left_rejected + right_rejected
             assert final.completed == 512 && final.attempts == 640 && final.retries == 128
             for id in ["left", "right"] {
@@ -256,7 +256,7 @@ test "T09 polling observes its own attempt deadline without a spare timer thread
             } else if e.expired() { kinetiq.Outcome.Permanent("stale deadline") }
             else { kinetiq.Outcome.Success }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert noticed.load(.Acquire)
         assert r.cancelled == 1 && r.completed == 1 && r.attempts == 2
     }
@@ -291,7 +291,7 @@ test "T09 unrelated worker ignores an expired job that has not yet returned" {
                 if !ready || stale { kinetiq.Outcome.Cancelled } else { kinetiq.Outcome.Success }
             }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert overlapped.load(.Acquire)
         assert r.cancelled == 1 && r.completed == 1 && r.attempts == 2
     }
@@ -317,7 +317,7 @@ test "T09 all 64 workers settle timed attempts without scheduling a retry" {
             }
             kinetiq.Outcome.Retryable("late")
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert cancelled.load(.Acquire) == 64
         assert r.cancelled == 64 && r.attempts == 64 && r.retries == 0
     }
@@ -335,7 +335,7 @@ test "T13 idle workers leave the last worker able to serve its subscription" {
             let _ = e.stop()
             kinetiq.Outcome.Success
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 1 && r.attempts == 1
     }
 }

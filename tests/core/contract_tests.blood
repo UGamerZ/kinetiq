@@ -1,4 +1,4 @@
-namespace kinetiq_testing
+namespace kinetiq_core_tests
 
 priv fn key() -> kinetiq.EventKey { kinetiq.EventKey { name: "sales.order", version: 1 } }
 priv fn config(id: str) -> kinetiq.Subscription {
@@ -12,7 +12,7 @@ priv fn ok(event: kinetiq.Envelope<u64>, id: str, n: u64) -> kinetiq.Outcome {
 }
 
 test "T01 T02 typed fanout and stable order" {
-    provide { Recording, std.tasks.PoolTasks, std.sys.Clock.Fixed } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks, std.sys.Clock.Fixed } {
         let e = kinetiq.open<u64>([config("bill"), config("ship")], kinetiq.Limits {})?
         defer kinetiq.release(move e)
         assert !e.stop()
@@ -27,19 +27,19 @@ test "T01 T02 typed fanout and stable order" {
         assert !e.stop()
         let report = kinetiq.serve(e, ok)
         assert report.completed == 2
-        check_terminal(report)
+        kinetiq_testing.check_terminal(report)
         assert e.start() == .Closed
         for id in ["ship", "bill"] {
             let m = e.metrics(id) ?? kinetiq.Counters {}
             assert m.accepted == 1 && m.completed == 1 && m.attempts == 1
         }
         assert kinetiq.serve(e, ok).completed == 2
-        assert Tape.read().events.len() == 8
+        assert kinetiq_testing.Tape.read().events.len() == 8
     }
 }
 
 test "T04 T10 T15 bounded FIFO with consumers halted and unknown version" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let c = config("bill")
         c.capacity = 8
         let e = kinetiq.open<u64>([c], kinetiq.Limits {})?
@@ -49,7 +49,7 @@ test "T04 T10 T15 bounded FIFO with consumers halted and unknown version" {
         other.key.version = 2
         assert e.try_publish(other).targets[0].status == .NoRoute
         assert e.try_publish_to("unknown", order(0)).targets[0].status == .NoRoute
-        let unknown = Tape.read()
+        let unknown = kinetiq_testing.Tape.read()
         assert unknown.events.len() == 2
         for notice in unknown.events {
             assert notice.stage == .Rejected && notice.subscription_id == ""
@@ -62,10 +62,10 @@ test "T04 T10 T15 bounded FIFO with consumers halted and unknown version" {
         assert e.stop()
         assert e.try_publish(order(9)).targets[0].status == .Closed
         let r = kinetiq.serve(e, ok)
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 8 && r.rejected == 4
         let index: u64 = 0
-        for event in Tape.read().events {
+        for event in kinetiq_testing.Tape.read().events {
             if event.stage == .Started {
                 assert event.event_id == "order-$index"
                 index += 1
@@ -76,7 +76,7 @@ test "T04 T10 T15 bounded FIFO with consumers halted and unknown version" {
 }
 
 test "T08 T10 closed intake takes precedence over unknown addresses" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let e = kinetiq.open<u64>([config("bill")], kinetiq.Limits {})?
         defer kinetiq.release(move e)
         let other = order(1)
@@ -96,14 +96,14 @@ test "T08 T10 closed intake takes precedence over unknown addresses" {
         assert e.try_publish_into(other, mut targets) == .Rejected
         assert targets.len() == 1 && targets[0].id == "" && targets[0].status == .Closed
         let r = kinetiq.serve(e, ok)
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 1 && r.rejected == 5
         assert e.try_publish(other).targets[0].status == .Closed
         assert e.try_publish_to("bill", other).targets[0].status == .Closed
         assert e.report().rejected == 7
         assert e.metrics("missing").is_none()
         let counted: u64 = 0
-        for notice in Tape.read().events {
+        for notice in kinetiq_testing.Tape.read().events {
             if notice.stage == .Rejected {
                 assert notice.subscription_id == "" && notice.key.name == "" && notice.key.version == 0
                 counted += 1
@@ -114,7 +114,7 @@ test "T08 T10 closed intake takes precedence over unknown addresses" {
 }
 
 test "T05 partial retry only rejected route" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let c = config("b")
         c.capacity = 1
         let e = kinetiq.open<u64>([config("a"), c], kinetiq.Limits {})?
@@ -133,7 +133,7 @@ test "T05 partial retry only rejected route" {
             }
             kinetiq.Outcome.Success
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 3 && r.rejected == 1
         assert (e.metrics("a") ?? kinetiq.Counters {}).completed == 1
         assert (e.metrics("b") ?? kinetiq.Counters {}).completed == 2
@@ -141,7 +141,7 @@ test "T05 partial retry only rejected route" {
 }
 
 test "T06 T07 T12 attempt identity terminal sink hooks metrics" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let e = kinetiq.open<u64>([config("sink")], kinetiq.Limits {})?
         defer kinetiq.release(move e)
         assert e.start() == .Started
@@ -153,10 +153,10 @@ test "T06 T07 T12 attempt identity terminal sink hooks metrics" {
             else if msg.payload == 1 { kinetiq.Outcome.Permanent("bad data") }
             else { kinetiq.Outcome.Retryable("busy") }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.attempts == 7 && r.retries == 4 && r.failed == 2 && r.completed == 1
         assert r.sink_errors == 0 && r.observer_errors == 0
-        let tape = Tape.read()
+        let tape = kinetiq_testing.Tape.read()
         assert tape.failures.len() == 2
         assert tape.failures[0].event_id == "order-1" && tape.failures[0].attempts == 1
         assert tape.failures[0].subscription_id == "sink"
@@ -191,14 +191,14 @@ test "T06 T07 T12 attempt identity terminal sink hooks metrics" {
 }
 
 test "T07 observer and sink errors do not repeat business calls" {
-    provide { Broken, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Broken, std.tasks.PoolTasks } {
         let e = kinetiq.open<u64>([config("sink")], kinetiq.Limits {})?
         defer kinetiq.release(move e)
         assert e.start() == .Started
         assert e.try_publish(order(1)).status == .Accepted
         assert e.stop()
         let r = kinetiq.serve(e) { _msg, _id, _n => kinetiq.Outcome.Permanent("rejected") }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.attempts == 1 && r.failed == 1 && r.sink_errors == 1
         assert r.observer_errors == 4
         assert e.try_publish_to("missing", order(2)).targets[0].status == .Closed
@@ -223,7 +223,7 @@ test "T03 competing consumers dispatch every index exactly once" {
         }
         let counts = std.sync.Mutex.into_inner(move seen)
         for n in counts { assert n == 1 }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.attempts == 10000 && r.completed == 10000
     }
 }
@@ -255,7 +255,7 @@ test "T01 T02 T05 owned payload and ordered partial receipt beyond four targets"
                 kinetiq.Outcome.Success
             } else { kinetiq.Outcome.Permanent("wrong payload or route") }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 5 && r.rejected == 1
         for i in 0..6 {
             let m = e.metrics(routes[i].id) ?? kinetiq.Counters {}
@@ -266,7 +266,7 @@ test "T01 T02 T05 owned payload and ordered partial receipt beyond four targets"
 }
 
 test "T04 T05 T10 reuse replaces all receipt entries across routes and refusals" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let b = config("b")
         b.capacity = 1
         let other = config("other")
@@ -291,7 +291,7 @@ test "T04 T05 T10 reuse replaces all receipt entries across routes and refusals"
         assert e.try_publish_into(order(3), mut targets) == .Rejected
         assert targets.len() == 2 && targets[0].status == .Closed && targets[1].status == .Closed
         let r = kinetiq.serve(e, ok)
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 4 && r.rejected == 4
     }
 }

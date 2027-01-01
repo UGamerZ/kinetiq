@@ -1,9 +1,9 @@
-namespace kinetiq_testing
+namespace kinetiq_core_tests
 
 // Compare the public API with two plain lists. There are no workers until
 // admission closes, so every receipt and each per-route FIFO is predictable.
 // 0 = both, 1 = a, 2 = b, 3 = unknown, 4 = stop. A stop can repeat.
-priv fn check_trace(code: u64, left: u64, right: u64, budget: u64) needs { kinetiq.Hooks, Tape, std.tasks.Tasks } fails { kinetiq.ConfigError } {
+priv fn check_trace(code: u64, left: u64, right: u64, budget: u64) needs { kinetiq.Hooks, kinetiq_testing.Tape, std.tasks.Tasks } fails { kinetiq.ConfigError } {
     let a = config("a")
     let b = config("b")
     a.capacity = left
@@ -55,12 +55,12 @@ priv fn check_trace(code: u64, left: u64, right: u64, budget: u64) needs { kinet
     }
     assert e.stop() == !closed
     let r = kinetiq.serve(e, ok)
-    check_terminal(r)
+    kinetiq_testing.check_terminal(r)
     assert r.completed == expected[0].len() + expected[1].len()
     assert r.attempts == r.completed && r.accepted == r.completed
     assert r.rejected == rejected[0] + rejected[1] + rejected[2]
     let seen = [0u64, 0u64]
-    for notice in Tape.read().events {
+    for notice in kinetiq_testing.Tape.read().events {
         if notice.stage != .Succeeded { continue }
         let i: u64 = if notice.subscription_id == "a" { 0 } else { 1 }
         assert notice.subscription_id == ids[i] && seen[i] < expected[i].len()
@@ -79,7 +79,7 @@ test "T04 T05 T08 T10 T15 compare 1500 traces to two FIFO lists" {
         for right in 1..3 {
             for budget in 1..4 {
                 for code in 0..125 {
-                    provide { Recording, std.tasks.PoolTasks } {
+                    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
                         check_trace(code, left, right, budget)?
                     }
                 }
@@ -89,7 +89,7 @@ test "T04 T05 T08 T10 T15 compare 1500 traces to two FIFO lists" {
 }
 
 test "T06 T07 T12 mixed terminal outcomes keep separate attempt counts for each copy" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let retry = config("retry")
         retry.retry.max_attempts = 10
         let once = config("once")
@@ -115,10 +115,10 @@ test "T06 T07 T12 mixed terminal outcomes keep separate attempt counts for each 
             if id == "ack" || (id == "retry" && n == 10) { return kinetiq.Outcome.Success }
             kinetiq.Outcome.Retryable("transient")
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 2 && r.failed == 1 && r.cancelled == 1
         assert r.attempts == 13 && r.retries == 9 && r.sink_errors == 0
-        let tape = Tape.read()
+        let tape = kinetiq_testing.Tape.read()
         assert tape.failures.len() == 1
         let f = tape.failures[0]
         assert f.event_id == "order-42" && f.reason == "transient" && f.subscription_id == "once" && f.attempts == 1
@@ -147,7 +147,7 @@ test "T07 T12 Noop reports each missing failure destination exactly once" {
             else if msg.payload == 2 { kinetiq.Outcome.Permanent("invalid") }
             else { kinetiq.Outcome.Retryable("retry") }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 1 && r.cancelled == 1 && r.failed == 2
         assert r.attempts == 6 && r.retries == 2 && r.sink_errors == 2 && r.observer_errors == 0
         let m = e.metrics("a") ?? kinetiq.Counters {}
@@ -158,7 +158,7 @@ test "T07 T12 Noop reports each missing failure destination exactly once" {
 // Real sleep spans multiple 10 ms cancellation checks, with a short last step.
 // Wait for two successful backoffs before completing the same logical event.
 test "T06 nonzero backoff completes with a capped second delay" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let c = config("delayed")
         c.retry.initial_ms = 23
         c.retry.max_ms = 35
@@ -180,14 +180,14 @@ test "T06 nonzero backoff completes with a capped second delay" {
             if attempt == 3 { kinetiq.Outcome.Success }
             else { kinetiq.Outcome.Retryable("temporary") }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 1 && r.attempts == 3 && r.retries == 2 && r.elapsed_ms >= 58
-        assert Tape.read().failures.is_empty()
+        assert kinetiq_testing.Tape.read().failures.is_empty()
     }
 }
 
 test "T12 handler duration includes both attempts without charging an idle subscription" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let e = kinetiq.open<u64>([config("active"), config("idle")], kinetiq.Limits {})?
         defer kinetiq.release(move e)
         assert e.start() == .Started
@@ -204,7 +204,7 @@ test "T12 handler duration includes both attempts without charging an idle subsc
             if n == 1 { kinetiq.Outcome.Retryable("one more") } else { kinetiq.Outcome.Success }
         }
         let elapsed = std.perf.now_ns() - before
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.attempts == 2 && r.completed == 1
         let active = e.metrics("active") ?? kinetiq.Counters {}
         assert measured.load(.Acquire) > 0

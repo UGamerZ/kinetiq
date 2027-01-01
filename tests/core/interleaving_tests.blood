@@ -1,4 +1,4 @@
-namespace kinetiq_testing
+namespace kinetiq_core_tests
 
 // One rendezvous per pair. A timeout fails the test instead of silently
 // allowing an uncontended operation on a one-thread scheduler.
@@ -9,7 +9,7 @@ priv fn meet_pair(arrivals: std.sync.Atomic<u64>, ready: std.sync.WaitFlag) {
 
 @tag("interleaving")
 test "T08 concurrent starts and stops each change phase once" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let e = kinetiq.open<u64>([config("jobs")], kinetiq.Limits {})?
         defer kinetiq.release(move e)
         let starters = std.sync.Atomic.new<u64>(0)
@@ -39,11 +39,11 @@ test "T08 concurrent starts and stops each change phase once" {
         }
         assert e.report().phase == .Draining && e.start() == .Closed
         let r = kinetiq.serve(e, ok)
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 2 && r.attempts == 2 && r.rejected == 0
         assert e.start() == .Closed && !e.stop()
         let shutdowns: u64 = 0
-        for n in Tape.read().events { if n.stage == .Shutdown { shutdowns += 1 } }
+        for n in kinetiq_testing.Tape.read().events { if n.stage == .Shutdown { shutdowns += 1 } }
         assert shutdowns == 1
     }
 }
@@ -84,7 +84,7 @@ test "T03 T08 simultaneous serve calls elect one worker group" {
                 if r.phase == .Running {
                     assert r.accepted == 1 && r.not_drained == 1 && r.attempts == 0
                 } else {
-                    check_terminal(r)
+                    kinetiq_testing.check_terminal(r)
                     assert r.attempts == 1 && r.completed == 1 && r.observer_errors == 0
                 }
             }
@@ -148,7 +148,7 @@ test "T04 T12 T15 two publishers compete for the last FIFO slot" {
         }
         let counts = std.sync.Mutex.into_inner(move seen)
         assert counts[0] == accepted[0] && counts[1] == accepted[1]
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 9 && r.rejected == 7 && r.attempts == 9
     }
 }
@@ -191,7 +191,7 @@ test "T04 T07 pending budget moves between event keys only after settlement" {
             assert paused && refused.status == .Rejected && refused.targets[0].status == .Full
             assert busy.queued == 1 && busy.in_flight == 1 && busy.failed == 0
             assert idle.queued == 0 && idle.in_flight == 0 && idle.rejected == 1
-            check_terminal(r)
+            kinetiq_testing.check_terminal(r)
             assert r.completed == 2 && r.failed == 1 && r.rejected == 1
             assert r.sink_errors == 1 && r.observer_errors == 0
             let settled = e.metrics("payments") ?? kinetiq.Counters {}
@@ -202,7 +202,7 @@ test "T04 T07 pending budget moves between event keys only after settlement" {
 
 @tag("interleaving")
 test "T04 T15 worker republishes to its own full queue without blocking" {
-    provide { Recording, std.tasks.PoolTasks } {
+    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
         let c = config("jobs")
         c.capacity = 1
         let e = kinetiq.open<u64>([c], kinetiq.Limits { pending: 3 })?
@@ -227,10 +227,10 @@ test "T04 T15 worker republishes to its own full queue without blocking" {
                 else { kinetiq.Outcome.Permanent("queue did not reopen") }
             } else { kinetiq.Outcome.Success }
         }
-        check_terminal(r)
+        kinetiq_testing.check_terminal(r)
         assert r.completed == 3 && r.attempts == 3 && r.rejected == 1
         let index: u64 = 0
-        for n in Tape.read().events {
+        for n in kinetiq_testing.Tape.read().events {
             if n.stage == .Rejected { assert n.event_id == "order-2" && index == 0 }
             if n.stage == .Succeeded {
                 assert n.event_id == "order-$index"
@@ -279,7 +279,7 @@ test "T03 T06 T07 one retry holds a slot while its peer exhausts and takes more 
             assert retrying && progressed && stopped
             assert m.in_flight == 2 && m.queued == 0 && m.failed == 1 && m.completed == 0
             assert m.retries == 3 && m.attempts == 5 && m.sink_errors == 1
-            check_terminal(r)
+            kinetiq_testing.check_terminal(r)
             assert r.completed == 1 && r.failed == 1 && r.cancelled == 1
             assert r.retries == 3 && r.attempts == 6 && r.sink_errors == 1 && r.observer_errors == 0
         }

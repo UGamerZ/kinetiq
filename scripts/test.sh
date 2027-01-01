@@ -3,13 +3,27 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts=$PWD/scripts
 test_timeout=45
-workspace_count=82
 pure_count=23
 suite() {
     local minimum=$1
     shift
     python3 "$scripts/blood_suite.py" --minimum "$minimum" --timeout "$test_timeout" "$@"
 }
+native_suite() (
+    suite 77 "$1"
+
+    # Reclamation tests inspect private queues. Give them access only in this copy.
+    local stage
+    stage=$(mktemp -d)
+    trap 'rm -rf -- "$stage"' EXIT
+    cp -R pkg/core "$stage/core"
+    cp tests/internal/*_tests.blood "$stage/core/"
+    cp package.lock "$stage/"
+    cd "$stage"
+    echo 'Workspace { members: ["core"], toolchain: "0.0.30" }' > workspace.blood
+    blood --frozen lint
+    suite 5 "$1"
+)
 case "$#:${1-}" in
     0:) python3 "$scripts/test_blood_suite.py" ;;
     1:--unit)
@@ -20,13 +34,13 @@ case "$#:${1-}" in
         ;;
     1:--release)
         test_timeout=60
-        suite "$workspace_count" release
+        native_suite release
         exit 0
         ;;
     1:--guard)
         test_timeout=60
-        suite "$workspace_count" guard
-        suite "$workspace_count" underflow
+        native_suite guard
+        native_suite underflow
         exit 0
         ;;
     1:--model)
@@ -51,9 +65,9 @@ case "$#:${1-}" in
 esac
 
 suite "$pure_count" vm --tag pure
-suite "$workspace_count" native
+native_suite native
 for width in 1 2 4; do
-    BLOOD_THREADS=$width suite 59 native kinetiq_testing
+    BLOOD_THREADS=$width suite 69 native tests/core
 done
 (
     cd spikes/language
