@@ -1,0 +1,5 @@
+namespace negative
+
+pub fn invalid(publisher: kinetiq.binding.Publisher<u64>) needs { kinetiq.Hooks } {
+    let _ = publisher.app.stop()
+}

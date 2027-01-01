@@ -57,9 +57,9 @@ Expect `orders.created: 2 deliveries completed`. A local `.Path` source requires
 
 ## Git distribution
 
-Blood selects the package directory given by `path`. In this layout, `pkg/core` contains the manifest and runtime sources. The [project tests](../tests) and benchmarks live outside all distributed packages. The optional [`kinetiq_testing` package](../pkg/testing) provides recording layers and assertions for applications that need them.
+Blood selects the package directory given by `path`. In this layout, `pkg/core` contains the manifest and runtime sources, including [`kinetiq.binding.on`](api.md#single-handler-binding). The [project tests](../tests) and benchmarks live outside all distributed packages. The optional [`kinetiq_testing` package](../pkg/testing) provides recording layers and assertions for applications that need them.
 
-`scripts/external.sh --git` tests a standalone consumer against the current local HEAD through a `.Git` dependency. It starts with an empty package cache, checks the URL, path, version, commit, hash format and capability grants in the resulting lock, restores from that lock into a second empty cache, verifies an identical lock, builds the application and verifies both deliveries. An uncommitted change is visible only to the local workspace mode.
+`scripts/external.sh --git` tests a standalone consumer against the current local HEAD through a `.Git` dependency. It starts with an empty package cache, checks the URL, path, version, commit, hash format and capability grants in the resulting lock, restores from that lock into a second empty cache and verifies an identical lock. It builds and runs the explicit and compact examples from the tested revision. Run `scripts/external.sh` without flags to include uncommitted changes.
 
 With an existing local `v0.1.0` tag at HEAD, run `scripts/external.sh --tag` to verify the tag and resolved commit through the local Git transport. Neither mode creates a tag or commit. A manual Core or Release checks run on an upstream public branch verifies its commit with `scripts/external.sh --git --github`. The release tag triggers `scripts/external.sh --tag --github`. Both fetch through HTTPS and require that the matching revision is available on GitHub.
 

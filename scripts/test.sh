@@ -3,14 +3,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts=$PWD/scripts
 test_timeout=45
-pure_count=23
+pure_count=24
 suite() {
     local minimum=$1
     shift
     python3 "$scripts/blood_suite.py" --minimum "$minimum" --timeout "$test_timeout" "$@"
 }
 native_suite() (
-    suite 77 "$1"
+    suite 87 "$1"
 
     # Reclamation tests inspect private queues. Give them access only in this copy.
     local stage
@@ -29,7 +29,7 @@ case "$#:${1-}" in
     1:--unit)
         suite "$pure_count" vm --tag pure
         suite "$pure_count" native --tag pure
-        suite 6 native --tag native_unit
+        suite 7 native --tag native_unit
         exit 0
         ;;
     1:--release)
@@ -67,7 +67,7 @@ esac
 suite "$pure_count" vm --tag pure
 native_suite native
 for width in 1 2 4; do
-    BLOOD_THREADS=$width suite 69 native tests/core
+    BLOOD_THREADS=$width suite 79 native tests/core
 done
 (
     cd spikes/language

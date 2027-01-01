@@ -11,6 +11,10 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 # Description, module, one unique replacement, one unique test name fragment.
 MUTATIONS = [
+    ("count the initial binding attempt as a retry", "binding", "options.retries + 1",
+     "options.retries", "defaults exhaust three attempts"),
+    ("run a producer after cancellation", "binding", "if !std.tasks.scope_cancelled()",
+     "if true", "skips the producer in an already cancelled scope"),
     ("omit real retry waits", "execution", "let wait = backoff_ms(c.retry, attempt)",
      "let wait = backoff_ms(c.retry, attempt) * 0", "nonzero backoff completes"),
     ("lose handler duration", "execution", "handler_ns += elapsed",

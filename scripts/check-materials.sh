@@ -16,11 +16,12 @@ required=(
     docs/adr/0005-benchmark-method.md
 
     # T13 publish/stop tests and T14 independent consumer.
-    tests/core/{package,lifecycle_tests,cancellation_tests}.blood
+    tests/core/{package,lifecycle_tests,cancellation_tests,binding_tests,binding_lifecycle_tests}.blood
+    tests/negative/{binding_payload,binding_engine}.blood.in
     tests/diagnostics/{package,buffer_tests}.blood tests/internal/reclaim_tests.blood
     tests/rabbitmq/integration_tests.blood
-    workspace.blood package.lock pkg/core/package.blood scripts/external.sh
-    examples/{hello_events,telemetry_pipeline,order_pipeline,rabbitmq_demo}/{package,main}.blood
+    workspace.blood package.lock pkg/core/{package,binding}.blood scripts/external.sh
+    examples/{hello_events,telemetry_pipeline,order_pipeline,compact_binding,rabbitmq_demo}/{package,main}.blood
     pkg/rabbitmq/package.blood pkg/rabbitmq/package.lock scripts/broker-workspace.blood.in
 
     # The benchmark harness verifies the results it generates.

@@ -42,3 +42,5 @@ Expect five native language tests, one VM simulation and one native package test
 | `after_release` | `use_after_move` for calling `app.start()` after `kinetiq.release(move app)` |
 | `provider` | `service_wiring` for a worker service that lacks `Shareable` |
 | `handler_result` | `type_mismatch` for a `serve` handler returning `Status.Accepted` instead of an `Outcome` |
+| `binding_payload` | `type_mismatch` for publishing a `str` when the `kinetiq.binding.on` handler takes `Envelope<u64>` |
+| `binding_engine` | `sealed_field_read` for trying to stop the private engine through `kinetiq.binding.Publisher` |

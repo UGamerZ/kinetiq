@@ -25,6 +25,16 @@ For multiple typed engines, call [`validate_topology(groups)`](../pkg/core/topol
 
 Run `scripts/negative.sh` to check the [compiler diagnostics](spikes.md#run-only-the-compiler-and-package-probes). Blood rejects incompatible event types and borrowed payloads such as `open<view str>`. It also rejects dropping an engine without releasing it, using it after release, capturing a non-shareable service in a worker or returning a publication `Status` from a handler that requires an `Outcome`.
 
+## Single-handler binding
+
+Core includes [`kinetiq.binding.on(name, handler, options) { publisher => ... }?`](../pkg/core/binding.blood). Each call runs an independent local engine with one subscription. Its ID equals the event name. The handler has the same signature and effects as the callback to [`serve`](#worker-and-observation). Invalid configuration fails with `ConfigError` before the producer runs.
+
+Omit `options`, pass a `kinetiq.binding.Options` value or specify individual named fields as in the [quickstart](quickstart.md#compact-binding). The defaults match a single subscription with version 1. The fields `capacity`, `concurrency` and `timeout_ms` follow the table above. Set `retries` to 0–9 additional attempts (default 2). Zero allows only the initial call. The engine uses `Limits {}` and the standard retry delays.
+
+The producer receives a scoped `kinetiq.binding.Publisher<T>`. Its `try_publish(event_id, timestamp_ms, payload)` returns a `Receipt` with a single target. It copies the payload into an envelope so the caller can reuse it after a refusal. Core takes its usual queue copy on acceptance. For large payloads, custom metadata, limits, backoff, multiple subscriptions or direct lifecycle control, use `open` and `serve` with explicit envelopes.
+
+Provide `std.tasks.PoolTasks` and `kinetiq.Hooks`. The producer returns `()` and runs concurrently with the workers. It must cooperate with cancellation. An already cancelled scope skips the producer. On normal return, Kinetiq closes intake and drains the queue. The call joins the producer and workers before returning a `ShutdownReport` and releasing the engine.
+
 ## [Publishing and inspection](../pkg/core/local.blood)
 
 | Operation | Result |

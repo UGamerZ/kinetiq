@@ -7,6 +7,23 @@ Follow [packaging](packaging.md) to install Blood 0.0.30, activate it and create
 3. For streams, fork `kinetiq.serve(app, handle)` inside a Blood task scope. Publish from the caller while the runner owns the consumer group. Inspect every receipt. End the stream with `app.stop()` and consume the task with `std.tasks.Task.join_ok(move job)`. Avoid a fallible exit between fork and join. See [the race and shutdown tests](../tests/core/lifecycle_tests.blood) and [the running benchmark](../benchmarks/local.blood) for complete working patterns.
 4. Check `report.not_drained == 0` and reconcile `accepted == completed + failed + cancelled`. Inspect `sink_errors` and `observer_errors` separately. Release only after all publishers and workers have joined.
 
+## Compact binding
+
+For one local handler, run `blood --frozen run compact_binding.main`. The [example](../examples/compact_binding/main.blood) uses only Core. Provide `std.tasks.PoolTasks` and a shareable `kinetiq.Hooks` layer such as `kinetiq.Noop`. Use the same handler signature as [`serve`](api.md#worker-and-observation).
+
+Pass the event name and handler to use the defaults. To change the worker count or retry budget, add named options after the handler. Here `tx` is your transaction.
+
+```blood
+let report = kinetiq.binding.on("blockchain.transaction", process_transaction, concurrency: 4, retries: 3) { txs =>
+    let receipt = txs.try_publish("tx-1", 1700000000000, tx)
+    assert receipt.status == .Accepted
+}?
+```
+
+The [options](api.md#single-handler-binding) default to `version: 1`, `concurrency: 1`, `capacity: 64`, `timeout_ms: 0` and `retries: 2`. Only `Retryable` outcomes request a retry. The example above allows three retries after the initial attempt, equivalent to `max_attempts: 4`.
+
+The producer block runs in a scoped task. Capture only shareable services and handle producer errors inside the block. In production, inspect each [receipt](#handling-overload) and keep the original ID for any retry of a refused offer. Returning from the block stops admission. Check the report for failed or cancelled deliveries after the workers finish.
+
 ## Multiple event types
 
 Run `blood --frozen run order_pipeline.main`. The [example](../examples/order_pipeline/main.blood) binds two independent engines for orders and invoices. Both are live while the caller publishes the four orders. Each price worker passes the order ID as the cause of a new invoice. The downstream engine has one subscription, so a Full receipt permits a bounded retry of that single publication. The two pending limits sum to eight. Stop and join producers first so the downstream engine can accept the last invoice. There is no transaction across these engines.

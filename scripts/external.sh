@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# T14. Build the public quickstart as a separate consumer with no repository store.
+# T14. Build the explicit and compact examples with only the Core dependency.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 usage() {
@@ -10,10 +10,11 @@ if (( $# > 2 )) || { (( $# == 2 )) && [[ $2 != --github || -z $1 ]]; }; then usa
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/kinetiq-import.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/app"
-cp "$root/examples/hello_events/main.blood" "$tmp/app/"
 
 case ${1:-} in
     "")
+        cp "$root/examples/hello_events/main.blood" "$tmp/app/"
+        cp "$root/examples/compact_binding/main.blood" "$tmp/app/compact_binding.blood"
         cp -R "$root/pkg/core" "$tmp/core"
         cd "$tmp"
         echo 'Workspace { members: ["core", "app"], toolchain: "0.0.30" }' > workspace.blood
@@ -25,6 +26,14 @@ case ${1:-} in
         url="file://$root"
         if [[ ${2:-} == --github ]]; then url='https://github.com/UGamerZ/kinetiq.git'; fi
         rev=$(git -C "$root" rev-parse --verify HEAD)
+        # Match the consumer to the installed revision, even with local edits.
+        git -C "$root" show "$rev:examples/hello_events/main.blood" > "$tmp/app/main.blood"
+        if [[ $1 == --tag ]] || git -C "$root" cat-file -e "$rev:pkg/core/binding.blood" 2>/dev/null ||
+            git -C "$root" cat-file -e "$rev:examples/compact_binding/main.blood" 2>/dev/null; then
+            git -C "$root" show "$rev:examples/compact_binding/main.blood" > "$tmp/app/compact_binding.blood"
+        else
+            echo "No compact binding example in $rev. Checking hello_events only." >&2
+        fi
         ref="rev: \"$rev\""
         if [[ $1 == --tag ]]; then
             tagged=$(git -C "$root" rev-parse --verify 'refs/tags/v0.1.0^{commit}')
@@ -71,3 +80,9 @@ blood --frozen build hello_events.main -o "$tmp/hello"
 output=$("$tmp/hello")
 printf '%s\n' "$output"
 [[ "$output" == "orders.created: 2 deliveries completed" ]]
+if [[ -f "$tmp/app/compact_binding.blood" ]]; then
+    blood --frozen build compact_binding.main -o "$tmp/compact"
+    output=$("$tmp/compact")
+    printf '%s\n' "$output"
+    [[ "$output" == "completed=1 attempts=2 retries=1" ]]
+fi

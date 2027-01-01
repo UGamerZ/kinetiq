@@ -13,11 +13,13 @@ On Linux x86-64 with Clang 16+, Linux arm64 with Clang 18+ or macOS 15+ on Apple
 ```sh
 scripts/install-blood.sh
 . scripts/activate.sh
+blood --frozen run compact_binding.main
 blood --frozen run hello_events.main
 blood --frozen run telemetry_pipeline.main
 blood --frozen run order_pipeline.main
 ```
 
+* [Compact binding](examples/compact_binding/main.blood) publishes a transaction to one handler. The first attempt simulates a busy indexer. Expect `completed=1 attempts=2 retries=1`.
 * [Hello events](examples/hello_events/main.blood) publishes one order to billing and notifications. Expect `orders.created: 2 deliveries completed`.
 * [Telemetry](examples/telemetry_pipeline/main.blood) deliberately saturates two queues, retries a transient error and records a permanent one. Expect `accepted=5 rejected=3 completed=4 retries=1 failed=1`. Counts are per delivery.
 * [Order pipeline](examples/order_pipeline/main.blood) runs two typed engines concurrently. The upstream workers publish invoices and join before invoice intake closes. Expect `4 orders, 4 invoices, 2500 cents`.
@@ -55,7 +57,21 @@ MANIFEST
 
 Expect `orders.created: 2 deliveries completed`. Keep the generated lockfile. Run `scripts/external.sh --git --github` on a published commit to verify the URL, resolved revision, version, grants and repeat installation in a second empty cache. See [local installation](docs/packaging.md) for an offline workspace.
 
-## A first binding
+## One handler
+
+Core includes [`kinetiq.binding.on`](pkg/core/binding.blood). Pass an event name and your handler, then publish inside the block. The [complete example](examples/compact_binding/main.blood) provides `std.tasks.PoolTasks` and `kinetiq.Noop`.
+
+```blood
+let report = kinetiq.binding.on("blockchain.transaction", process_transaction) { txs =>
+    let receipt = txs.try_publish("tx-1", 1700000000000, Transaction { hash: "0xabc" })
+    assert receipt.status == .Accepted
+}?
+assert report.completed == 1
+```
+
+When the block returns, Kinetiq stops accepting events, drains accepted work and returns a shutdown report. The defaults give you one worker, 64 queue slots and up to two retries. Set only the [options](docs/quickstart.md#compact-binding) you need, such as `concurrency: 4, retries: 3` after the handler.
+
+## Multiple handlers
 
 This is the main flow from Hello events. `key`, `Order`, `bill` and `notify` belong to the application. Supply `std.tasks.PoolTasks` and a `kinetiq.Hooks` layer in the composition root. See the [full runnable example](examples/hello_events/main.blood) for effects and cleanup.
 
@@ -80,6 +96,8 @@ assert report.completed == 2
 ```
 
 The example fills a finite batch before draining. In a streaming application, fork `serve` in a scope, publish, stop and join. The [quickstart](docs/quickstart.md) covers both forms. Always inspect receipts in applications that can overload.
+
+**Planned handler decorators.** Once Blood supports user-defined function attributes that can generate bindings, we plan to let applications declare the event key and delivery policy on the handler itself. For example, `@On("blockchain.transaction")` could bind the function below it. This is proposed syntax. Blood 0.0.30 cannot compile it. Explicit bindings will remain available. See the [backlog](docs/implementation-plan.md#backlog).
 
 ## Delivery guarantees
 
