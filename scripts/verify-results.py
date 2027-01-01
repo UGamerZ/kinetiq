@@ -106,7 +106,7 @@ def compare_pairs(values, baseline, name):
           f"{hits}/{len(ratios)} at least 70%")
 
 
-def verify(directory, size=None):
+def verify(directory, size=None, *, repeat=False):
     live = size is not None
     meta = json.loads((directory / "environment.json").read_text())
     check_sources(meta, live)
@@ -129,9 +129,11 @@ def verify(directory, size=None):
             require(re.fullmatch("[0-9a-f]{64}", meta[k]), f"invalid {k}")
         require(len({meta[k] for k in binaries}) == len(binaries), "identical comparison binaries")
     else:
-        require(meta["warmup_events"] == 1000 and meta["repeats"] == 15 and
+        runs = 100 if repeat else 15
+        require(meta["warmup_events"] == 1000 and meta["repeats"] == runs and
                 meta["build_flags"] == "--frozen build benchmarks.main --opt 3", "wrong burst settings")
-        engines, profiles, runs = ["raw", "core"], list(BURSTS), 15
+        engines = ["raw", "core"]
+        profiles = ["single64", "retry10"] if repeat else list(BURSTS)
 
     groups = {(p, e): [] for p in profiles for e in engines}
     samples = list(rows(directory / "samples.csv"))
@@ -254,10 +256,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", type=Path, help="live directory or one of its size subdirectories")
     parser.add_argument("--bursts", type=Path, help="review-bursts directory")
+    parser.add_argument("--repeat", type=Path, help="100 paired repetitions of single64 and retry10")
     parser.add_argument("--broker", type=Path, help="broker round-trip directory")
     parser.add_argument("--allocator", type=Path, help="recorded short and long glibc comparisons")
     args = parser.parse_args()
-    if not (args.live or args.bursts or args.broker or args.allocator):
+    if not (args.live or args.bursts or args.repeat or args.broker or args.allocator):
         parser.error("provide at least one results directory")
     jobs = []
     if args.live:
@@ -267,6 +270,8 @@ def main():
             jobs.extend((args.live / str(n), n) for n in SIZES)
     if args.bursts:
         jobs.append((args.bursts, None))
+    if args.repeat:
+        jobs.append((args.repeat, "repeat"))
     if args.broker:
         jobs.append((args.broker, "broker"))
         if (args.broker / "isolated").is_dir():
@@ -278,6 +283,8 @@ def main():
         try:
             if size == "broker":
                 broker(directory)
+            elif size == "repeat":
+                verify(directory, repeat=True)
             elif size == "allocator":
                 verify_allocator(directory)
             else:

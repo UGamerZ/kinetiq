@@ -3,7 +3,7 @@
 ```json
 {
   "candidate": "kinetiq 0.1.0",
-  "status": "Revised Core and RabbitMQ candidate. The owner elected to keep RC status and defer release. Prior results are historical. Awaiting the new hosted matrix and full serial comparison.",
+  "status": "Full Core and RabbitMQ release candidate. Technical checks passed. Owner elected to keep RC status and defer release.",
   "platform": "Debian 13 Linux x86_64",
   "toolchain": "Blood 0.0.28 #de7e0ab5, Clang 19.1.7",
   "completed_local": [
@@ -33,7 +33,10 @@
     "benchmarks/results/acceptance",
     "docs/testing.md",
     "docs/adr/0009-deferred-destruction.md",
-    "benchmarks/results/disposal"
+    "benchmarks/results/disposal",
+    "docs/rc-benchmarks.md",
+    "docs/adr/0010-burst-variance.md",
+    "benchmarks/results/rc"
   ],
   "review": [
     "Reproduced and fixed success after an elapsed shutdown deadline",
@@ -64,18 +67,18 @@
     "scripts/bench.sh --smoke": "24 cases passed",
     "scripts/sustained.sh --smoke": "9 current cases passed, 18 with historical builds",
     "scripts/broker.sh": "13 pure VM, 36 native and process checks passed",
-    "scripts/broker.sh --bench": "Prior measurement at 1b1ed80, 191.38/s median, 5 x 100 round trips",
+    "scripts/broker.sh --bench": "198.83/s median, five clients with 100 measured round trips each",
     "scripts/external.sh --git": "standalone Git dependency passed after declaring Clock and Scheduler in the Core and consumer manifests",
     "scripts/test.sh --release": "72/72 passed",
     "scripts/test.sh --model": "Empty cache, lock unchanged. 4 VM and 4 native passed including both expected counterexamples",
-    "scripts/check-recordings.sh": "Verified 75 live runs, 360 bursts and 500 broker round trips on 1b1ed80, plus the earlier series and allocator trials",
-    "scripts/external.sh --git --github": "Prior measurement matched the revision on both hosted platforms with a second cold install and unchanged lockfile",
+    "scripts/check-recordings.sh": "108 live processes, 360 bursts, two 400-sample burst follow-ups and 500 broker round trips, plus all earlier recordings",
+    "scripts/external.sh --git --github": "Passed on Linux x86-64, Linux arm64 and macOS arm64 including a second cold fetch with an unchanged lock",
     "scripts/test.sh --guard": "72/72 passed in each of two modes",
     "python3 scripts/mutation-tests.py": "19 unchanged controls passed and all 23 injected faults triggered the intended assertions",
-    "README.md": "Previous pin and all three local examples ran from a cold cache"
+    "README.md": "Pinned candidate consumer and all three local examples checked"
   },
   "limitations": [
-    "One of five 64 B pairs below 70% in the acceptance series. Core was slower than Reviewed at 1 and 16 KiB. A previous default 16 KiB replication missed the reference in 6 of 8 pairs.",
+    "At 1 KiB p99 and backpressure increased versus Prior. Two burst profiles below 70%. Deferred destruction can retain up to four settled clones while idle.",
     "shared-host measurement variability",
     "remote TLS and broker cluster not evaluated",
     "cooperative deadlines",
@@ -85,16 +88,16 @@
     "Release acceptance and release tag require owner approval"
   ],
   "next": [
-    "Verify CI including Linux arm64 and a cold Git checkout",
-    "Run 108 live windows followed by all bursts and loopback broker samples, verify and archive",
-    "Keep the RC untagged and await owner acceptance for a release"
+    "Keep the RC untagged in the authorized CI branch. Await a separate owner decision on release, license and tag."
   ],
   "deferred": [
     "P2 as listed in docs/spec-v0.1.0.md"
   ],
   "ci": {
     "prior_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53033173921",
-    "prior_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53033173823"
+    "prior_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53033173823",
+    "measured_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53092957203",
+    "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53092957206"
   },
   "prior_measurements": {
     "live": "75 processes. Ordinary Core/raw medians 82.1%, 102.0%, 99.3%. All 209438417 admitted Core deliveries completed. See docs/acceptance-benchmarks.md.",
@@ -103,6 +106,12 @@
     "allocator": "48 short and 32 long Linux trials on commit 86854ea. 16 KiB default Core/raw median 65.7% (2/8 pairs at least 70%). At 8 MiB trim threshold 74.0% (5/8), with higher p99.",
     "revision": "1b1ed80e6277a82710f2c9edd17b48a3973729ab",
     "historical": "The earlier serial comparison measured 77.7%, 97.4% and 84.7%."
+  },
+  "measurements": {
+    "revision": "099da1915974f429e666725e8b64f964fb0bb94d",
+    "live": "108 processes. Core/raw 93.2%, 197.9% and 188.5%. 294957134 measured Core admissions and completions. At 16 KiB +40.0% against Reviewed, +138.1% against Prior.",
+    "bursts": "360 serial observations. Below 70% in single64 and retry10. See ADR 0010 for CPU profiles and two additional sets of 100 pairs.",
+    "audit": "scripts/check-recordings.sh"
   }
 }
 ```

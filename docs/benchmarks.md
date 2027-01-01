@@ -1,6 +1,6 @@
 # Local dispatch bursts
 
-For the fixed-capacity 5 s warm-up and five 20 s trials, see [sustained dispatch](sustained.md). This page covers finite bursts, including the worker-count, fan-out, saturation and retry matrix.
+For the fixed-capacity 5 s warm-up and six 20 s trials, see [sustained dispatch](sustained.md). This page covers finite bursts, including the worker-count, fan-out, saturation and retry matrix.
 
 From the repository root with the pinned toolchain and Python 3.10+ available, run either command. The second writes to a new directory. Omitting `--output` selects a fresh temporary directory and prints its path.
 
@@ -35,7 +35,7 @@ Each process warms up with 1,000 events, then measures one fixed burst. [ADR 000
 
 ## Acceptance run
 
-See [the current comparison](acceptance-benchmarks.md#finite-bursts) for all 12 profiles, the 360 samples at `1b1ed80` and their source identities. The earlier results below are preserved for comparison.
+See [the current comparison](rc-benchmarks.md#finite-bursts) for all 12 profiles and [the supplemental runs](adr/0010-burst-variance.md) for the two cases below the reference. The [earlier acceptance series](acceptance-benchmarks.md#finite-bursts) retains the 360 samples at `1b1ed80`.
 
 ## Serial Linux x86-64 run
 

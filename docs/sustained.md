@@ -1,6 +1,6 @@
 # Sustained dispatch on live queues
 
-The [new acceptance series](acceptance-benchmarks.md) covers the revised shutdown behavior, both baseline builds and all three payload sizes. Its commit ID is `1b1ed80`. The following historical data document how the implementation and measurements evolved.
+The [latest series](rc-benchmarks.md) compares four Core builds, raw Channel and caller-owned receipts across 108 processes. The [prior candidate](acceptance-benchmarks.md) is one of those builds. The tables below retain the earlier experiments.
 
 ## Earlier serial Linux results
 

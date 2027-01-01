@@ -1,6 +1,6 @@
 # Kinetiq 0.1.0 release candidate
 
-This candidate includes Core and an optional RabbitMQ adapter. It has no release tag. The [hosted matrix](compatibility.md) covers Linux x86-64 and macOS arm64 with Blood 0.0.28. All three local examples, the independent consumer and the disposable broker demo run from the [README](../README.md).
+This candidate includes Core and an optional RabbitMQ adapter. It has no release tag. The [hosted matrix](compatibility.md) covers Linux x86-64, Linux arm64 and macOS arm64 with Blood 0.0.28. All three local examples, the independent consumer and the disposable broker demo run from the [README](../README.md).
 
 ## Acceptance evidence
 
@@ -8,9 +8,9 @@ This candidate includes Core and an optional RabbitMQ adapter. It has no release
 |---|---|
 | A / M0 | [SP-01 through SP-06](spikes.md) passed. Blood 0.0.28 and Clang 19.1.7 installed and checked. |
 | B / M1–3 | FR-01–10 passed locally. See the test mapping below. |
-| C / M4–5 | FR-11–12, clean workspace and local Git consumers, all three local examples, release builds, stress, model and benchmark workloads passed locally. Hosted matrix and upstream HTTPS passed at `1b1ed80`. Release tag install pending. |
+| C / M4–5 | FR-11–12, clean workspace and local Git consumers, all three local examples, release builds, stress, model and benchmark workloads passed locally. Hosted matrix and upstream HTTPS passed at `099da19`. Release tag install pending. |
 | D / M6 | [SP-07 and T16](adr/0004-rabbitmq-gate.md) passed all nine local criteria. |
-| E | **Open.** Owner sign-off and external release checks remain outstanding. |
+| E | **Deferred by owner.** Keep RC status. Release approval, license adoption and tag verification remain open. |
 
 ### Functional mapping
 
@@ -34,11 +34,11 @@ This candidate includes Core and an optional RabbitMQ adapter. It has no release
 - `scripts/check.sh` passed check and lint with zero findings and built and executed all three local programs.
 - `scripts/test.sh` ran 20 pure VM tests, 72 native workspace tests, then 54 native test support cases at each of three thread settings (1, 2 and 4). Language probes ran 5 native and 1 VM tests, and packaging ran 1 native test and an executable. All selected tests passed with zero skipped or refused. Four negative programs were refused for the intended diagnostic classes. The fresh release-mode native workspace run also passed 72/72. Both native guard modes passed all 72 tests. See [test coverage and fault injection](testing.md).
 - [Model](../model/README.md) passed 4 VM and 4 native tests including two deliberately broken transitions. The two-route model explored 6,225 states across six capacity and budget combinations. [T11 stress](stress.md) ran three processes with 1,024 lifecycles each. The extended run completed 479,232 deliveries over another 29,952 lifecycles. Three independent heap profiles ended with zero retained tracked allocations.
-- `scripts/external.sh` built and ran a clean workspace consumer with only Clock and Scheduler granted to Core. `scripts/external.sh --git` fetched the committed package into a separate cache and passed. The local Git test also passed from a shallow clone. Upstream HTTPS passed on both hosted runners at `1b1ed80` including a second fetch from the lock into an empty cache. The release tag remains pending.
+- `scripts/external.sh` built and ran a clean workspace consumer with only Clock and Scheduler granted to Core. `scripts/external.sh --git` fetched the committed package into a separate cache and passed. The local Git test also passed from a shallow clone. Upstream HTTPS passed on all three hosted runners at `099da19` including a second fetch from the lock into an empty cache. The release tag remains pending.
 - `scripts/broker.sh` passed 13 VM and 36 fresh native tests and separate process checks on a disposable broker. The previous six-test suite also passed with an empty package cache. See [broker limits and measurements](rabbitmq.md).
-- [Historical measurements](acceptance-benchmarks.md) cover 75 live processes, 360 bursts and 500 broker round trips at `1b1ed80`. Core reached 82.1%, 102.0% and 99.3% of the raw medians at 64 B, 1 KiB and 16 KiB. Fourteen of fifteen individual pairs reached 70%. Against the older Reviewed build, Core rates changed by +32.7%, −5.7% and −24.6%. At 16 KiB Core p99 reached 432.1 µs, versus 187.9 µs for Channel and 304.1 µs for Reviewed.
-- [Previous series](sustained.md) and [a separate eight-run 16 KiB comparison](adr/0008-allocator-sensitivity.md) include a 65.7% result with default heap settings. Kinetiq retains the host defaults. A higher ratio in the acceptance series reflects slower raw measurements. The optimization reference is not consistently met.
-- [Finite bursts](acceptance-benchmarks.md#finite-bursts) measured 83.2%, 79.0% and 90.7% in single-worker cases. The 1,000-offer saturation and 1% retry cases recorded 66.8% and 69.1%. [Loopback RabbitMQ](rabbitmq.md) reached a median 191.38/s.
+- [Latest measurements](rc-benchmarks.md) cover 108 live processes, 360 bursts and 500 broker round trips at `099da19`. Core reached 93.2%, 197.9% and 188.5% of raw throughput at 64 B, 1 KiB and 16 KiB. It exceeded Prior in 18/18 trials. At 1 KiB p99 and Full increased relative to Prior.
+- At 16 KiB Core exceeded Reviewed throughput by 40.0% after [bounded reclamation](adr/0009-deferred-destruction.md). The [previous comparison](acceptance-benchmarks.md) recorded a 24.6% deficit. An earlier [allocator experiment](adr/0008-allocator-sensitivity.md) recorded 65.7% of raw. Host defaults remain unchanged.
+- [Finite bursts](rc-benchmarks.md#finite-bursts) measured 64.8% in single64 and 68.9% in retry10. [CPU profiles and repeats](adr/0010-burst-variance.md) show substantial variation. [Loopback RabbitMQ](rabbitmq.md) reached a median 198.83/s.
 - All 23 injected faults triggered the intended native assertions. The [mutation runner](testing.md#fault-detection) checks each unmodified control before injection.
 - The [previous acceptance run](acceptance-benchmarks.md) is reproducible using the stored source patches. The updated [serial runner](sustained.md) adds that exact Core to the rotation.
 

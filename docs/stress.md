@@ -6,7 +6,11 @@ For independent heap checks the script also runs `blood --frozen --json profile 
 
 After the transport metadata fix, the three 1,024-cycle processes again completed 16,384 deliveries each. The 64, 256 and 1,024-cycle profiles reached 74,928, 74,050 and 75,602 live bytes at peak, respectively. Each had zero tracked allocations and bytes at exit with zero dropped events.
 
-## Native RSS samples (bytes)
+## Candidate with deferred destruction
+
+The new engine drained the return channel in each of three 1,024-cycle processes. All 49,152 deliveries completed. Final sampled RSS was 1,830,912, 1,826,816 and 1,835,008 bytes. The three independent profiles at 64, 256 and 1,024 cycles reached 75,358, 74,050 and 75,432 peak live bytes. Each reported zero tracked allocations at exit, zero retained bytes and zero dropped events. The [private lifetime tests](../pkg/core/reclaim_tests.blood) also check bounded idle retention, cancellation with a nonempty channel and the small and oversized bypasses.
+
+## Historical RSS samples (bytes)
 
 | Cycle | Process 1 | Process 2 | Process 3 |
 | ---: | ---: | ---: | ---: |

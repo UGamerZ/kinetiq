@@ -1,0 +1,159 @@
+PROF_TOTAL samples=10 captured=10 dropped=0 interval_us=1000 top=200
+ 20.00%         2  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+ 20.00%         2  libc.so.6!syscall
+ 10.00%         1  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 10.00%         1  blood$std.rt.page_deque_at$cc2a8add09f16e998c1ab09bf600e13b
+ 10.00%         1  blood$std.rt.pool_p_retake$bffd5161b91e26cf7c635b202199f5c3
+ 10.00%         1  blood$std.rt.str_free_val$a33ad74bf3df0b1d99e95b1e8d6d1070
+ 10.00%         1  blood$std.sync.chan_try_send_locked_20a27bcb5b61ce5f79d594ddb509dd8053$0b2d0156de3750a221ccb8b1afa5dc4e
+ 10.00%         1  linux-vdso.so.1!clock_gettime
+PROF_TOTAL samples=4 captured=4 dropped=0 interval_us=1000 top=200
+ 50.00%         2  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+ 25.00%         1  libc.so.6!__mmap
+ 25.00%         1  linux-vdso.so.1!clock_gettime
+PROF_TOTAL samples=10 captured=10 dropped=0 interval_us=1000 top=200
+ 40.00%         4  libc.so.6!syscall
+ 20.00%         2  linux-vdso.so.1!clock_gettime
+ 10.00%         1  __blood_drop_t_Receipt_99815a6d0b527f53ec920d721a93d502
+ 10.00%         1  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 10.00%         1  blood$std.merge_tile_ord_2891d3c614ef2a9b035545acd33d04588d0edd0e5d8be$17c439562af545ba46d356af8a0a41ae
+ 10.00%         1  blood$std.sync.mutex_lock_impl$9c70717012829e87b7d50be3740766ed
+PROF_TOTAL samples=8 captured=8 dropped=0 interval_us=1000 top=200
+ 25.00%         2  [libc.so.6]
+ 25.00%         2  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 12.50%         1  blood$benchmarks_benchmarks.local_a83309b8c89b85e5d0df86da1fffceeb3ad5$86362a28abaac8d6aa53fa10e5e391d9
+ 12.50%         1  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+ 12.50%         1  blood$std.sync.mutex_lock_impl$9c70717012829e87b7d50be3740766ed
+ 12.50%         1  libc.so.6!syscall
+PROF_TOTAL samples=10 captured=10 dropped=0 interval_us=1000 top=200
+ 20.00%         2  blood$std.sync.mutex_lock_impl$9c70717012829e87b7d50be3740766ed
+ 10.00%         1  [libc.so.6]
+ 10.00%         1  blood$benchmarks_benchmarks.handle$f4cc133a28fb39549b82a4048087c8e6
+ 10.00%         1  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 10.00%         1  blood$std.merge_tile_ord_2891d3c614ef2a9b035545acd33d04588d0edd0e5d8be$17c439562af545ba46d356af8a0a41ae
+ 10.00%         1  blood$std.rt.pool_exec_claimed_with_wake_on$8f36f104f7bcfcff4a928fcd004ec3d7
+ 10.00%         1  libc.so.6!malloc
+ 10.00%         1  libc.so.6!syscall
+ 10.00%         1  linux-vdso.so.1!clock_gettime
+PROF_TOTAL samples=7 captured=7 dropped=0 interval_us=1000 top=200
+ 28.57%         2  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+ 14.29%         1  [libc.so.6]
+ 14.29%         1  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 14.29%         1  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+ 14.29%         1  blood$std.sync.chan_try_send_locked_20a27bcb5b61ce5f79d594ddb509dd8053$0b2d0156de3750a221ccb8b1afa5dc4e
+ 14.29%         1  linux-vdso.so.1!clock_gettime
+PROF_TOTAL samples=6 captured=6 dropped=0 interval_us=1000 top=200
+ 33.33%         2  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+ 16.67%         1  blood$std.rt.pool_mark_bit$68101e3ba444a115df866128b4b067dd
+ 16.67%         1  blood$std.sort_stack_direct_u8_e3b5ebe784ffa6a8659fcd11e3c58e7f5eb9cd8$ea844701a3fb5bff4b969aeb6f7bda19
+ 16.67%         1  blood$std.sync.chan_try_send_locked_20a27bcb5b61ce5f79d594ddb509dd8053$0b2d0156de3750a221ccb8b1afa5dc4e
+ 16.67%         1  blood$std.sync.mutex_lock_impl$9c70717012829e87b7d50be3740766ed
+PROF_TOTAL samples=5 captured=5 dropped=0 interval_us=1000 top=200
+ 20.00%         1  blood$benchmarks_benchmarks.handle$f4cc133a28fb39549b82a4048087c8e6
+ 20.00%         1  blood$std.merge_tile_ord_2891d3c614ef2a9b035545acd33d04588d0edd0e5d8be$17c439562af545ba46d356af8a0a41ae
+ 20.00%         1  blood$std.rt.enter_blocking_impl$d926ec8f53443190d9853311a2ea501a
+ 20.00%         1  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+ 20.00%         1  blood$std.sync.mutex_lock_impl$9c70717012829e87b7d50be3740766ed
+PROF_TOTAL samples=4 captured=4 dropped=0 interval_us=1000 top=200
+ 50.00%         2  blood$std.sync.chan_try_send_locked_20a27bcb5b61ce5f79d594ddb509dd8053$0b2d0156de3750a221ccb8b1afa5dc4e
+ 25.00%         1  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+ 25.00%         1  libc.so.6!__libc_free
+PROF_TOTAL samples=8 captured=8 dropped=0 interval_us=1000 top=200
+ 12.50%         1  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 12.50%         1  blood$std.rt.buf_free_bytes$651ef464213c4dc5f4181db992a69024
+ 12.50%         1  blood$std.sort_stack_direct_u8_e3b5ebe784ffa6a8659fcd11e3c58e7f5eb9cd8$ea844701a3fb5bff4b969aeb6f7bda19
+ 12.50%         1  blood$std.sync.chan_recv_slow_cf7153bb90c8c1d93ada08423fe7b1b50d0de194$6fc00bddc868b306937244087f286573
+ 12.50%         1  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+ 12.50%         1  blood$std.sync.mutex_lock_slow_inner$e6829bdf2676b2b4046de2fb4899708c
+ 12.50%         1  libc.so.6!syscall
+ 12.50%         1  linux-vdso.so.1!clock_gettime
+PROF_TOTAL samples=4 captured=4 dropped=0 interval_us=1000 top=200
+ 25.00%         1  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+ 25.00%         1  blood$std.sync.chan_try_send_locked_20a27bcb5b61ce5f79d594ddb509dd8053$0b2d0156de3750a221ccb8b1afa5dc4e
+ 25.00%         1  blood$std.sync.mutex_lock_impl$9c70717012829e87b7d50be3740766ed
+ 25.00%         1  linux-vdso.so.1!clock_gettime
+PROF_TOTAL samples=10 captured=10 dropped=0 interval_us=1000 top=200
+ 20.00%         2  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+ 20.00%         2  libc.so.6!syscall
+ 10.00%         1  [libc.so.6]
+ 10.00%         1  __blood_retain_t_EventKey_34e658af3b3eaf0c487aa00a4eed6dcd
+ 10.00%         1  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+ 10.00%         1  blood$std.rt.pool_retire_stranded_if_flagged$bd29f4189aa0ac8d3de3ad1aad67ebe9
+ 10.00%         1  linux-vdso.so.1!clock_gettime
+ 10.00%         1  qfnthunk_86362a28abaac8d6aa53fa10e5e391d9
+PROF_TOTAL samples=9 captured=9 dropped=0 interval_us=1000 top=200
+ 22.22%         2  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 22.22%         2  blood$std.sync.chan_try_send_locked_20a27bcb5b61ce5f79d594ddb509dd8053$0b2d0156de3750a221ccb8b1afa5dc4e
+ 22.22%         2  blood$std.sync.mutex_lock_impl$9c70717012829e87b7d50be3740766ed
+ 22.22%         2  libc.so.6!syscall
+ 11.11%         1  linux-vdso.so.1!clock_gettime
+PROF_TOTAL samples=4 captured=4 dropped=0 interval_us=1000 top=200
+ 50.00%         2  linux-vdso.so.1!clock_gettime
+ 25.00%         1  [libc.so.6]
+ 25.00%         1  blood$std.merge_tile_ord_2891d3c614ef2a9b035545acd33d04588d0edd0e5d8be$17c439562af545ba46d356af8a0a41ae
+PROF_TOTAL samples=8 captured=8 dropped=0 interval_us=1000 top=200
+ 25.00%         2  libc.so.6!syscall
+ 25.00%         2  linux-vdso.so.1!clock_gettime
+ 12.50%         1  [libc.so.6]
+ 12.50%         1  blood$std.rt.buf_copy_val_aligned$7eece1b599e48ec6b73fc9fc5b2ebe2c
+ 12.50%         1  blood$std.tasks.det_is_cancelled_at$b0e8080842f83bfcca5baa0b136b21a5
+ 12.50%         1  libc.so.6!fflush
+PROF_TOTAL samples=6 captured=6 dropped=0 interval_us=1000 top=200
+ 33.33%         2  linux-vdso.so.1!clock_gettime
+ 16.67%         1  [libc.so.6]
+ 16.67%         1  blood$std.rt.cancel_scope_state$e2abcadca14f8b701d95df87490028d4
+ 16.67%         1  blood$std.sort_stack_direct_u8_e3b5ebe784ffa6a8659fcd11e3c58e7f5eb9cd8$ea844701a3fb5bff4b969aeb6f7bda19
+ 16.67%         1  blood$std.tasks.det_is_cancelled_at$b0e8080842f83bfcca5baa0b136b21a5
+PROF_TOTAL samples=5 captured=5 dropped=0 interval_us=1000 top=200
+ 20.00%         1  blood$benchmarks_benchmarks.local_a83309b8c89b85e5d0df86da1fffceeb3ad5$86362a28abaac8d6aa53fa10e5e391d9
+ 20.00%         1  blood$std.sync.chan_recv_slow_cf7153bb90c8c1d93ada08423fe7b1b50d0de194$6fc00bddc868b306937244087f286573
+ 20.00%         1  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+ 20.00%         1  libc.so.6!syscall
+ 20.00%         1  linux-vdso.so.1!clock_gettime
+PROF_TOTAL samples=6 captured=6 dropped=0 interval_us=1000 top=200
+ 33.33%         2  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+ 33.33%         2  libc.so.6!syscall
+ 16.67%         1  blood$benchmarks_benchmarks.handle$f4cc133a28fb39549b82a4048087c8e6
+ 16.67%         1  blood$std.sync.mutex_lock_impl$9c70717012829e87b7d50be3740766ed
+PROF_TOTAL samples=5 captured=5 dropped=0 interval_us=1000 top=200
+ 20.00%         1  blood$benchmarks_benchmarks.handle$f4cc133a28fb39549b82a4048087c8e6
+ 20.00%         1  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 20.00%         1  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+ 20.00%         1  blood$std.merge_tile_ord_2891d3c614ef2a9b035545acd33d04588d0edd0e5d8be$17c439562af545ba46d356af8a0a41ae
+ 20.00%         1  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+PROF_TOTAL samples=8 captured=8 dropped=0 interval_us=1000 top=200
+ 25.00%         2  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+ 12.50%         1  [libc.so.6]
+ 12.50%         1  __blood_retain_t_Vec_u8_c7cad68afa7244d0a36cdfe5af339690
+ 12.50%         1  blood$std.merge_tile_ord_2891d3c614ef2a9b035545acd33d04588d0edd0e5d8be$17c439562af545ba46d356af8a0a41ae
+ 12.50%         1  libc.so.6!clock_gettime
+ 12.50%         1  libc.so.6!malloc
+ 12.50%         1  libc.so.6!syscall
+PROF_TOTAL samples=8 captured=8 dropped=0 interval_us=1000 top=200
+ 25.00%         2  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 25.00%         2  libc.so.6!syscall
+ 12.50%         1  [libc.so.6]
+ 12.50%         1  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+ 12.50%         1  blood$std.slice.sort_c6490bcfb0c483a17bf57d4feb7a3885647071dc673b0fcae$88c435f47af3d2cd6b99865a5456eb4b
+ 12.50%         1  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+PROF_TOTAL samples=7 captured=7 dropped=0 interval_us=1000 top=200
+ 28.57%         2  [libc.so.6]
+ 28.57%         2  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+ 14.29%         1  blood$benchmarks_benchmarks.local_a83309b8c89b85e5d0df86da1fffceeb3ad5$86362a28abaac8d6aa53fa10e5e391d9
+ 14.29%         1  blood$std.merge_tile_ord_2891d3c614ef2a9b035545acd33d04588d0edd0e5d8be$17c439562af545ba46d356af8a0a41ae
+ 14.29%         1  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
+PROF_TOTAL samples=13 captured=13 dropped=0 interval_us=1000 top=200
+ 30.77%         4  libc.so.6!syscall
+ 15.38%         2  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 15.38%         2  blood$std.sync.mutex_lock_impl$9c70717012829e87b7d50be3740766ed
+  7.69%         1  [libc.so.6]
+  7.69%         1  blood$kinetiq_kinetiq.serve_2e47dff7a4ff712f70e15e19f2b52e8e3f17ce9288$6abe6ed5cb3e52175503cc1ac3313590
+  7.69%         1  blood$std.merge_tile_ord_2891d3c614ef2a9b035545acd33d04588d0edd0e5d8be$17c439562af545ba46d356af8a0a41ae
+  7.69%         1  blood$std.rt.arena_block_new$40a5a123e4e02d9ddab1c324f52f5ba9
+  7.69%         1  blood$std.sync.chan_try_send_locked_20a27bcb5b61ce5f79d594ddb509dd8053$0b2d0156de3750a221ccb8b1afa5dc4e
+PROF_TOTAL samples=7 captured=7 dropped=0 interval_us=1000 top=200
+ 42.86%         3  linux-vdso.so.1!clock_gettime
+ 14.29%         1  [libc.so.6]
+ 14.29%         1  blood$benchmarks_benchmarks.report$b1bb296f94cff045f06cdcdf0f2deb8f
+ 14.29%         1  blood$kinetiq_kinetiq.offer_8fdaf6aa8d5e1271197988752df7112c71eb4739f7$e317f5d7cfe4e8fa1ead7b81efc29184
+ 14.29%         1  blood$std.sync.chan_try_recv_arm_fd36d8e21c0b337a51bd53f888c0cbd788b1c$8965535762e6e84e1c37d81d97f42a9a
