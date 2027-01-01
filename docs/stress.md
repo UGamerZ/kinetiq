@@ -8,7 +8,9 @@ After the transport metadata fix, the three 1,024-cycle processes again complete
 
 ## Candidate with deferred destruction
 
-The new engine drained the return channel in each of three 1,024-cycle processes. All 49,152 deliveries completed. Final sampled RSS was 1,830,912, 1,826,816 and 1,835,008 bytes. The three independent profiles at 64, 256 and 1,024 cycles reached 75,358, 74,050 and 75,432 peak live bytes. Each reported zero tracked allocations at exit, zero retained bytes and zero dropped events. The [private lifetime tests](../pkg/core/reclaim_tests.blood) also check bounded idle retention, cancellation with a nonempty channel and the small and oversized bypasses.
+On Blood 0.0.30, three runs again completed 49,152 deliveries. Final RSS was 1,798,144, 1,810,432 and 1,814,528 bytes. All three profiles were complete with zero tracked allocations at exit. Peaks were 75,288, 75,566 and 73,982 bytes.
+
+On Blood 0.0.28 the new engine drained the return channel in each of three 1,024-cycle processes. All 49,152 deliveries completed. Final sampled RSS was 1,830,912, 1,826,816 and 1,835,008 bytes. The three independent profiles at 64, 256 and 1,024 cycles reached 75,358, 74,050 and 75,432 peak live bytes. Each reported zero tracked allocations at exit, zero retained bytes and zero dropped events. The [private lifetime tests](../pkg/core/reclaim_tests.blood) also check bounded idle retention, cancellation with a nonempty channel and the small and oversized bypasses.
 
 ## Historical RSS samples (bytes)
 

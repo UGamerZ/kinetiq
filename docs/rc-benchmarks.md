@@ -1,4 +1,6 @@
-# Release candidate measurements
+# Historical measurements on Blood 0.0.28
+
+See the [current comparison](rc30-benchmarks.md) for the fixed compiler.
 
 [Measured source `099da19`](https://github.com/UGamerZ/kinetiq/commit/099da1915974f429e666725e8b64f964fb0bb94d) · [All recordings](../benchmarks/results/rc) · [Checksums](../benchmarks/results/rc/recordings.sha256) · [Decision and controls](adr/0009-deferred-destruction.md)
 
@@ -12,7 +14,7 @@ The 16 KiB throughput regression against Reviewed changed from [−24.6% in the 
 | [1 KiB](../benchmarks/results/rc/live/1024/samples.csv) | 451,311.5 | 445,733.0 | 893,221.0 | 197.9% | +100.4% | +88.5% | 174.5%–202.8% |
 | [16 KiB](../benchmarks/results/rc/live/16384/samples.csv) | 247,551.5 | 196,031.0 | 466,668.5 | 188.5% | +138.1% | +40.0% | 147.2%–211.3% |
 
-The Linux x86-64 machine had an Intel Xeon Platinum 8573C, five visible CPUs, a four-CPU quota and glibc 2.41. The [runner](../scripts/serial.sh) used Blood 0.0.28, Clang 19.1.7, optimization level 3 and default allocator settings. Only one local workload ran at a time. GitHub Actions used separate hosts.
+The Linux x86-64 machine had an Intel Xeon Platinum 8573C, five visible CPUs, a four-CPU quota and glibc 2.41. The [runner at that revision](https://github.com/UGamerZ/kinetiq/blob/099da19/scripts/serial.sh) used Blood 0.0.28, Clang 19.1.7, optimization level 3 and default allocator settings. Only one local workload ran at a time. GitHub Actions used separate hosts.
 
 Each size used six rotations of six modes in independent processes, with 5 s warm-up and 20 s measured through final drain. One producer and one worker used CPUs 3 and 4, two Blood threads, capacity 64 and a Core pending limit of 65. Raw uses a bounded standard Channel. Original and Reviewed are reconstructed historical builds. Prior uses the exact Core binary from `e6e7dca`. Core uses ordinary receipts. Reuse supplies a result vector. Every mode deep-copies the payload once per logical offer and retries Full until admission. The new engine can defer destruction of a settled clone to a publisher. That changes heap and scheduling costs even with identical copy counts. The results for 1 and 16 KiB depend on that workload and host.
 

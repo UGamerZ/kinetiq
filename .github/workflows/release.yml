@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Check local release materials
         run: |
-          for file in README.md LICENSE SECURITY.md CONTRIBUTING.md CHANGELOG.md docs/benchmarks.md docs/sustained.md docs/acceptance-benchmarks.md docs/testing.md docs/compatibility.md docs/adr/0004-rabbitmq-gate.md; do
+          for file in README.md LICENSE SECURITY.md CONTRIBUTING.md CHANGELOG.md docs/benchmarks.md docs/sustained.md docs/acceptance-benchmarks.md docs/rc30-benchmarks.md docs/adr/0011-blood-0030.md docs/testing.md docs/compatibility.md docs/adr/0004-rabbitmq-gate.md; do
             test -s "$file"
           done
           scripts/check-recordings.sh

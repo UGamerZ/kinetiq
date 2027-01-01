@@ -3,7 +3,7 @@
 ```json
 {
   "candidate": "kinetiq 0.1.0",
-  "status": "Pinned fixed Blood 0.0.30 and reran local checks. Awaiting the updated hosted matrix and serial results. Owner kept RC status and deferred release.",
+  "status": "Core and RabbitMQ release candidate verified on Blood 0.0.30. Owner deferred release, license adoption and tag.",
   "platform": "Debian 13 Linux x86_64",
   "toolchain": "Blood 0.0.30 #b47e811c, Clang 19.1.7",
   "completed_local": [
@@ -37,7 +37,9 @@
     "docs/rc-benchmarks.md",
     "docs/adr/0010-burst-variance.md",
     "benchmarks/results/rc",
-    "docs/adr/0011-blood-0030.md"
+    "docs/adr/0011-blood-0030.md",
+    "docs/rc30-benchmarks.md",
+    "benchmarks/results/rc30"
   ],
   "review": [
     "Reproduced and fixed success after an elapsed shutdown deadline",
@@ -61,7 +63,7 @@
     "Updated the compiler and first-party packages after review of 44 Blood advisories. Retained the 0.0.28 results and restored historical inputs separately."
   ],
   "limitations": [
-    "At 1 KiB p99 and backpressure increased versus Prior. Two burst profiles below 70%. Deferred destruction can retain up to four settled clones while idle.",
+    "p99 increased at 64 B and 1 KiB versus Prior. Deferred destruction can hold up to four settled copies per engine while idle.",
     "shared-host measurement variability",
     "remote TLS and broker cluster not evaluated",
     "cooperative deadlines",
@@ -71,9 +73,7 @@
     "Release acceptance and release tag require owner approval"
   ],
   "next": [
-    "Verify hosted checks and installation at the new pin",
-    "Run every comparison at 0.0.30",
-    "Keep the release deferred at the owner’s request"
+    "Retain the release candidate without tagging or changing main. Release and license decisions remain with the owner."
   ],
   "deferred": [
     "P2 as listed in docs/spec-v0.1.0.md"
@@ -116,6 +116,34 @@
     "prior_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53033173823",
     "measured_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53092957203",
     "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53092957206"
+  },
+  "ci": {
+    "measured_core": "https://github.com/UGamerZ/kinetiq/actions/runs/53098573379",
+    "measured_broker": "https://github.com/UGamerZ/kinetiq/actions/runs/53098573416"
+  },
+  "measurements": {
+    "revision": "96c4472d07c83946df33c1b25605ee8e51a8fbf7",
+    "live": "108 processes, 251216317 measured ordinary Core deliveries completed. Ratios to raw 87.8%, 178.3%, 223.1%. 16 KiB +67.8% vs Reviewed.",
+    "bursts": "360 samples plus 400 repeated samples. All 12 primary medians at or above 70%.",
+    "audit": "scripts/check-recordings.sh"
+  },
+  "commands": {
+    "scripts/check.sh": "zero lint findings, three local examples built and ran",
+    "scripts/test.sh": "20 VM, 72 native, 3 x 54 test support cases, 7 spike tests and 4 expected compiler refusals passed",
+    "scripts/external.sh": "independent workspace consumer passed with Clock and Scheduler only for Core",
+    "scripts/stress.sh": "3 x 1024 lifecycle cycles, 0 retained tracked allocations at exit in 3 heap profiles",
+    "scripts/bench.sh --smoke": "24 cases passed",
+    "scripts/sustained.sh --smoke": "9 current cases passed, 18 with historical builds",
+    "scripts/broker.sh": "13 pure VM, 36 native and process checks passed",
+    "scripts/broker.sh --bench": "Five clients, 100 round trips each. Median 171.05/s",
+    "scripts/external.sh --git": "standalone Git dependency passed after declaring Clock and Scheduler in the Core and consumer manifests",
+    "scripts/test.sh --release": "72/72 passed",
+    "scripts/test.sh --model": "Empty cache, lock unchanged. 4 VM and 4 native passed including both expected counterexamples",
+    "scripts/check-recordings.sh": "Verified latest 108 sustained, 360 burst, 400 repeat samples and 500 broker round trips along with previous recordings",
+    "scripts/external.sh --git --github": "Passed on Linux x86-64, Linux arm64 and macOS arm64 including a second cold fetch with an unchanged lock",
+    "scripts/test.sh --guard": "72/72 passed in each of two modes",
+    "python3 scripts/mutation-tests.py": "19 unchanged controls passed and all 23 injected faults triggered the intended assertions",
+    "README.md": "Pinned candidate consumer and all three local examples checked"
   }
 }
 ```

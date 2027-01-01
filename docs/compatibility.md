@@ -6,8 +6,8 @@
 | macOS 15 Apple silicon | Passed the required native, VM, release, examples, model and Git checks in hosted CI |
 | Linux arm64 | Best effort, passed native, VM, guard, release, model, stress, examples and Git checks on Ubuntu 24.04 arm64 |
 | Windows and WebAssembly | Outside the supported runtime matrix |
-| Hosted CI | [Core](https://github.com/UGamerZ/kinetiq/actions/runs/53092957203) and [RabbitMQ](https://github.com/UGamerZ/kinetiq/actions/runs/53092957206) passed at `099da19` |
-| GitHub HTTPS and release tag consumer | HTTPS and a second cold-cache fetch passed on all three hosted platforms at `099da19`, tag unavailable |
+| Hosted CI | [Core](https://github.com/UGamerZ/kinetiq/actions/runs/53098573379) and [RabbitMQ](https://github.com/UGamerZ/kinetiq/actions/runs/53098573416) passed at `96c4472` |
+| GitHub HTTPS and release tag consumer | HTTPS and a second cold-cache fetch passed on all three hosted platforms at `96c4472`, tag unavailable |
 | RabbitMQ 4.4.2, one private Docker node | Local Linux acceptance passed |
 | Remote TLS, failover cluster, trusted durability across broker restarts | Not verified |
 

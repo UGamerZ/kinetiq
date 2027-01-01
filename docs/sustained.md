@@ -1,6 +1,6 @@
 # Sustained dispatch on live queues
 
-The [latest series](rc-benchmarks.md) compares four Core builds, raw Channel and caller-owned receipts across 108 processes. The [prior candidate](acceptance-benchmarks.md) is one of those builds. The tables below retain the earlier experiments.
+The [latest series](rc30-benchmarks.md) compares four Core builds, raw Channel and caller-owned receipts across 108 processes. The [prior candidate](acceptance-benchmarks.md) is one of those builds. The tables below retain the earlier experiments.
 
 ## Earlier serial Linux results
 
@@ -94,7 +94,7 @@ The second command runs 45 processes with no historical builds. For the **comple
 KINETIQ_CPUS=3,4 scripts/serial.sh measurements/serial
 ```
 
-[The runner](../scripts/serial.sh) builds three older Core versions in temporary workspaces. The [acceptance patch](../benchmarks/results/acceptance/restore.patch) recovers the prior candidate measured at `1b1ed80` and shipped in the `e6e7dca` candidate. Six trials per payload rotate Raw, Original, Reviewed, Prior, Core and Reuse so each occupies each position once. All 108 child processes get five seconds of warm-up and twenty measured seconds. The older series below used five modes and five trials. [The first patch](../benchmarks/results/serial/reviewed-core.patch) reconstructs Reviewed and removes the unavailable Reuse branch from the old executable. [The second patch](../benchmarks/results/live/previous-core.patch) reconstructs Original. The helper verifies the non-test Core file sets and SHA-256 digests against their historical metadata. The common workload and all checks remain the same. The first series used source digests in place of a commit ID because it preceded the first commit. The runner records executable hashes too.
+[The runner](../scripts/serial.sh) builds three older Core versions in temporary workspaces. The [acceptance patch](../benchmarks/results/acceptance/restore.patch) recovers the prior sources from `e6e7dca` to recompile with the current toolchain. Six trials per payload rotate Raw, Original, Reviewed, Prior, Core and Reuse so each occupies each position once. All 108 child processes get five seconds of warm-up and twenty measured seconds. The older series below used five modes and five trials. [The first patch](../benchmarks/results/serial/reviewed-core.patch) reconstructs Reviewed and removes the unavailable Reuse branch from the old executable. [The second patch](../benchmarks/results/live/previous-core.patch) reconstructs Original. The helper verifies the non-test Core file sets and SHA-256 digests against their historical metadata. The common workload and all checks remain the same. The first series used source digests in place of a commit ID because it preceded the first commit. The runner records executable hashes too.
 
 The host was a Linux x86-64 Xeon Platinum 8573C with five visible logical CPUs and four CPUs of quota. All live processes used CPUs 3 and 4 with BLOOD_THREADS=2. The serial script then ran the burst matrix with BLOOD_THREADS=4 and the broker benchmark with the same client affinity as the live run. The raw files and environment metadata live under [serial](../benchmarks/results/serial).
 

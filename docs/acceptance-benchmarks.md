@@ -1,6 +1,6 @@
 # Previous acceptance measurements
 
-See [the current comparison](rc-benchmarks.md) for the revised implementation, a direct comparison with this executable and all short profiles.
+See [the current comparison](rc30-benchmarks.md) for the revised implementation, a direct comparison with this executable and all short profiles.
 
 [Measured revision 1b1ed80](https://github.com/UGamerZ/kinetiq/commit/1b1ed80e6277a82710f2c9edd17b48a3973729ab) · [All inputs and results](../benchmarks/results/acceptance) · [File digests](../benchmarks/results/acceptance/recordings.sha256)
 
