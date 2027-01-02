@@ -61,8 +61,8 @@ jobs:
             *) echo "Unexpected runner on $RUNNER_OS: $(uname -sm)" >&2; exit 1 ;;
           esac
           clang --version
-          BLOOD_HOME="$RUNNER_TEMP/kinetiq-blood" scripts/install-blood.sh
-          echo "$RUNNER_TEMP/kinetiq-blood" >> "$GITHUB_PATH"
+          BLOOD_HOME="$RUNNER_TEMP/hemoflux-blood" scripts/install-blood.sh
+          echo "$RUNNER_TEMP/hemoflux-blood" >> "$GITHUB_PATH"
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
@@ -77,13 +77,13 @@ jobs:
           scripts/external.sh
           scripts/external.sh --git
       - name: Verify the public release commit over HTTPS
-        if: github.repository == 'UGamerZ/kinetiq' && github.event.repository.private == false
+        if: github.repository == 'UGamerZ/hemoflux' && github.event.repository.private == false
         run: scripts/external.sh --git --github
       - name: Verify the v0.1.0 package by tag
         if: github.ref == 'refs/tags/v0.1.0'
         run: |
           scripts/external.sh --tag
-          if [[ "$GITHUB_REPOSITORY" == 'UGamerZ/kinetiq' ]]; then
+          if [[ "$GITHUB_REPOSITORY" == 'UGamerZ/hemoflux' ]]; then
             scripts/external.sh --tag --github
           fi
       - name: Test memory guards and injected faults
@@ -114,8 +114,8 @@ jobs:
       - name: Install the pinned Blood toolchain
         run: |
           clang --version
-          BLOOD_HOME="$RUNNER_TEMP/kinetiq-blood" scripts/install-blood.sh
-          echo "$RUNNER_TEMP/kinetiq-blood" >> "$GITHUB_PATH"
+          BLOOD_HOME="$RUNNER_TEMP/hemoflux-blood" scripts/install-blood.sh
+          echo "$RUNNER_TEMP/hemoflux-blood" >> "$GITHUB_PATH"
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
