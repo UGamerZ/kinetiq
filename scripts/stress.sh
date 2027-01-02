@@ -14,7 +14,7 @@ if (( $# )); then
     fi
 fi
 cd "$(dirname "$0")/.."
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/kinetiq-stress.XXXXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/hemoflux-stress.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 export BLOOD_THREADS=4
 blood --frozen build stress.main -o "$tmp/stress"

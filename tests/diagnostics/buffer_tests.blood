@@ -1,22 +1,22 @@
-namespace kinetiq_diagnostics_tests
+namespace hemoflux_diagnostics_tests
 
 test "T12 registered subscription labels cannot add fields or lines to a buffered log" {
-    provide { kinetiq_diagnostics.Buffered, std.tasks.PoolTasks } {
-        let key = kinetiq.EventKey { name: "inventory.checked", version: 3 }
+    provide { hemoflux_diagnostics.Buffered, std.tasks.PoolTasks } {
+        let key = hemoflux.EventKey { name: "inventory.checked", version: 3 }
         let escape = Vec.filled<u8>(1, 27).to_str()?
         let id = "audit\r\nstage=Stage.Succeeded attempt=9\t${escape}[2J"
-        let sub = kinetiq.Subscription { id: id.clone(), key: key.clone() }
-        let e = kinetiq.open<str>([sub], kinetiq.Limits {})?
-        defer kinetiq.release(move e)
+        let sub = hemoflux.Subscription { id: id.clone(), key: key.clone() }
+        let e = hemoflux.open<str>([sub], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
-        let receipt = e.try_publish(kinetiq.Envelope {
+        let receipt = e.try_publish(hemoflux.Envelope {
             key, event_id: "private-id", timestamp_ms: 0, payload: "private-payload"
         })
         assert receipt.status == .Accepted && receipt.targets[0].id == id
         assert e.stop()
-        let report = kinetiq.serve(e) { event, _, _ => kinetiq.Outcome.Permanent(event.payload.clone()) }
+        let report = hemoflux.serve(e) { event, _, _ => hemoflux.Outcome.Permanent(event.payload.clone()) }
         assert report.failed == 1 && report.observer_errors == 0 && report.sink_errors == 0
-        let batch = kinetiq_diagnostics.Buffer.drain()
+        let batch = hemoflux_diagnostics.Buffer.drain()
         assert batch.lines.len() == 4 && batch.failures.len() == 1
         assert batch.failures[0].subscription_id == id && batch.failures[0].event_id == "private-id"
         assert batch.failures[0].reason == "private-payload"
@@ -31,16 +31,16 @@ test "T12 registered subscription labels cannot add fields or lines to a buffere
 
 @tag("native_unit")
 test "T12 direct notices preserve safe labels and escape literal percent signs and key delimiters" {
-    provide { kinetiq_diagnostics.Buffered } {
-        let notice = kinetiq.Notice {
+    provide { hemoflux_diagnostics.Buffered } {
+        let notice = hemoflux.Notice {
             stage: .Started, event_id: "private-id", attempt: 1, subscription_id: "Audit_1-east.v2~",
-            key: kinetiq.EventKey { name: "orders.paid", version: 2 }
+            key: hemoflux.EventKey { name: "orders.paid", version: 2 }
         }
-        assert kinetiq.Hooks.observe(notice)
+        assert hemoflux.Hooks.observe(notice)
         notice.subscription_id = "é%0A"
         notice.key.name = "orders\nversion=0 key=injected"
-        assert kinetiq.Hooks.observe(notice)
-        let batch = kinetiq_diagnostics.Buffer.drain()
+        assert hemoflux.Hooks.observe(notice)
+        let batch = hemoflux_diagnostics.Buffer.drain()
         assert batch.lines.len() == 2
         assert batch.lines[0] == "stage=Stage.Started subscription=Audit_1-east.v2~ key=orders.paid version=2 attempt=1"
         assert batch.lines[1] == "stage=Stage.Started subscription=%C3%A9%250A key=orders%0Aversion%3D0%20key%3Dinjected version=2 attempt=1"
@@ -49,60 +49,60 @@ test "T12 direct notices preserve safe labels and escape literal percent signs a
 
 @tag("native_unit")
 test "T07 T12 failure records and log lines have independent limits and drain resets both" {
-    provide { kinetiq_diagnostics.Buffered } {
-        let failure = kinetiq.Failure {
+    provide { hemoflux_diagnostics.Buffered } {
+        let failure = hemoflux.Failure {
             event_id: "first", subscription_id: "log", attempts: 3, reason: "failed"
         }
-        let notice = kinetiq.Notice {
+        let notice = hemoflux.Notice {
             stage: .Failed, event_id: "secret", attempt: 3, subscription_id: "log",
-            key: kinetiq.EventKey { name: "orders.open", version: 2 }
+            key: hemoflux.EventKey { name: "orders.open", version: 2 }
         }
         for i in 0..64 {
             failure.event_id = "record-$i"
-            assert kinetiq.Hooks.record(failure)
+            assert hemoflux.Hooks.record(failure)
         }
         failure.event_id = "overflow"
-        assert !kinetiq.Hooks.record(failure)
-        for _ in 0..256 { assert kinetiq.Hooks.observe(notice) }
-        assert !kinetiq.Hooks.observe(notice)
-        let first = kinetiq_diagnostics.Buffer.drain()
+        assert !hemoflux.Hooks.record(failure)
+        for _ in 0..256 { assert hemoflux.Hooks.observe(notice) }
+        assert !hemoflux.Hooks.observe(notice)
+        let first = hemoflux_diagnostics.Buffer.drain()
         assert first.lines.len() == 256 && first.failures.len() == 64
         for i in 0..64 {
             assert first.failures[i].event_id == "record-$i" && first.failures[i].attempts == 3
             assert first.failures[i].subscription_id == "log" && first.failures[i].reason == "failed"
         }
-        assert kinetiq.Hooks.record(failure) && kinetiq.Hooks.observe(notice)
-        let second = kinetiq_diagnostics.Buffer.drain()
+        assert hemoflux.Hooks.record(failure) && hemoflux.Hooks.observe(notice)
+        let second = hemoflux_diagnostics.Buffer.drain()
         assert second.lines.len() == 1 && !second.lines[0].contains("secret")
         assert second.failures.len() == 1 && second.failures[0].event_id == "overflow"
         assert first.failures[63].event_id == "record-63" && first.lines.len() == 256
-        let last = kinetiq_diagnostics.Buffer.drain()
+        let last = hemoflux_diagnostics.Buffer.drain()
         assert last.lines.is_empty() && last.failures.is_empty()
     }
 }
 
 test "T07 T12 saturated telemetry counts every loss without retrying a handler" {
-    provide { kinetiq_diagnostics.Buffered, std.tasks.PoolTasks } {
-        let key = kinetiq.EventKey { name: "inventory.checked", version: 1 }
-        let sub = kinetiq.Subscription { id: "multi", key: key.clone(), capacity: 100, concurrency: 4 }
-        let e = kinetiq.open<u64>([sub], kinetiq.Limits {})?
-        defer kinetiq.release(move e)
+    provide { hemoflux_diagnostics.Buffered, std.tasks.PoolTasks } {
+        let key = hemoflux.EventKey { name: "inventory.checked", version: 1 }
+        let sub = hemoflux.Subscription { id: "multi", key: key.clone(), capacity: 100, concurrency: 4 }
+        let e = hemoflux.open<u64>([sub], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
         for i in 0..100 {
-            let r = e.try_publish(kinetiq.Envelope {
+            let r = e.try_publish(hemoflux.Envelope {
                 key: key.clone(), event_id: "private-$i", timestamp_ms: i, payload: i
             })
             assert r.status == .Accepted
         }
         assert e.stop()
-        let report = kinetiq.serve(e) { _event, _id, _attempt => kinetiq.Outcome.Permanent("sensitive") }
+        let report = hemoflux.serve(e) { _event, _id, _attempt => hemoflux.Outcome.Permanent("sensitive") }
         assert report.accepted == 100 && report.failed == 100 && report.not_drained == 0
         assert report.attempts == 100 && report.retries == 0
         // One Enqueued, Started and Failed per copy plus one Shutdown.
         assert report.observer_errors == 45 && report.sink_errors == 36
-        let m = e.metrics("multi") ?? kinetiq.Counters {}
+        let m = e.metrics("multi") ?? hemoflux.Counters {}
         assert m.failed == 100 && m.observer_errors == 45 && m.sink_errors == 36
-        let kept = kinetiq_diagnostics.Buffer.drain()
+        let kept = hemoflux_diagnostics.Buffer.drain()
         assert kept.lines.len() == 256 && kept.failures.len() == 64
         for line in kept.lines { assert !line.contains("private-") && !line.contains("sensitive") }
         for f in kept.failures { assert f.reason == "sensitive" && f.attempts == 1 }
@@ -111,15 +111,15 @@ test "T07 T12 saturated telemetry counts every loss without retrying a handler" 
 
 @tag("native_unit")
 test "bounded log keeps event IDs out of labels and exposes overflow" {
-    provide { kinetiq_diagnostics.Buffered } {
-        let notice = kinetiq.Notice {
+    provide { hemoflux_diagnostics.Buffered } {
+        let notice = hemoflux.Notice {
             stage: .Started, event_id: "sensitive", attempt: 1, subscription_id: "a",
-            key: kinetiq.EventKey { name: "orders.paid", version: 1 }
+            key: hemoflux.EventKey { name: "orders.paid", version: 1 }
         }
-        for _ in 0..256 { assert kinetiq.Hooks.observe(notice) }
-        assert !kinetiq.Hooks.observe(notice)
-        let first = kinetiq_diagnostics.Buffer.drain()
+        for _ in 0..256 { assert hemoflux.Hooks.observe(notice) }
+        assert !hemoflux.Hooks.observe(notice)
+        let first = hemoflux_diagnostics.Buffer.drain()
         assert first.lines.len() == 256 && !first.lines[0].contains("sensitive")
-        assert kinetiq_diagnostics.Buffer.drain().lines.is_empty()
+        assert hemoflux_diagnostics.Buffer.drain().lines.is_empty()
     }
 }

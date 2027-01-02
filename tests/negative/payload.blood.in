@@ -3,6 +3,6 @@ namespace negative
 pub struct Order { cents: u64 }
 pub struct Ping { host: str }
 
-pub fn invalid(app: kinetiq.Engine<Order>, ping: kinetiq.Envelope<Ping>) needs { kinetiq.Hooks } {
+pub fn invalid(app: hemoflux.Engine<Order>, ping: hemoflux.Envelope<Ping>) needs { hemoflux.Hooks } {
     let _ = app.try_publish(ping)
 }

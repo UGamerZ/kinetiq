@@ -2,19 +2,19 @@
 
 Follow [packaging](packaging.md) to install Blood 0.0.30, activate it and create the independent consumer. Start from [hello_events](../examples/hello_events/main.blood). Use a stable event key and version, declare unique subscription IDs and pass owned payloads. The caller supplies UTC milliseconds and the ID, or uses `stamp` with a clock and ID source.
 
-1. Open the typed engine and defer `kinetiq.release(move app)`. Validation precedes queue allocation. Start admission once.
+1. Open the typed engine and defer `hemoflux.release(move app)`. Validation precedes queue allocation. Start admission once.
 2. For short batches, publish within your capacity, stop and call `serve` to drain. The example deliberately separates admission from draining.
-3. For streams, fork `kinetiq.serve(app, handle)` inside a Blood task scope. Publish from the caller while the runner owns the consumer group. Inspect every receipt. End the stream with `app.stop()` and consume the task with `std.tasks.Task.join_ok(move job)`. Avoid a fallible exit between fork and join. See [the race and shutdown tests](../tests/core/lifecycle_tests.blood) and [the running benchmark](../benchmarks/local.blood) for complete working patterns.
+3. For streams, fork `hemoflux.serve(app, handle)` inside a Blood task scope. Publish from the caller while the runner owns the consumer group. Inspect every receipt. End the stream with `app.stop()` and consume the task with `std.tasks.Task.join_ok(move job)`. Avoid a fallible exit between fork and join. See [the race and shutdown tests](../tests/core/lifecycle_tests.blood) and [the running benchmark](../benchmarks/local.blood) for complete working patterns.
 4. Check `report.not_drained == 0` and reconcile `accepted == completed + failed + cancelled`. Inspect `sink_errors` and `observer_errors` separately. Release only after all publishers and workers have joined.
 
 ## Compact binding
 
-For one local handler, run `blood --frozen run compact_binding.main`. The [example](../examples/compact_binding/main.blood) uses only Core. Provide `std.tasks.PoolTasks` and a shareable `kinetiq.Hooks` layer such as `kinetiq.Noop`. Use the same handler signature as [`serve`](api.md#worker-and-observation).
+For one local handler, run `blood --frozen run compact_binding.main`. The [example](../examples/compact_binding/main.blood) uses only Core. Provide `std.tasks.PoolTasks` and a shareable `hemoflux.Hooks` layer such as `hemoflux.Noop`. Use the same handler signature as [`serve`](api.md#worker-and-observation).
 
 Pass the event name and handler to use the defaults. To change the worker count or retry budget, add named options after the handler. Here `tx` is your transaction.
 
 ```blood
-let report = kinetiq.binding.on("blockchain.transaction", process_transaction, concurrency: 4, retries: 3) { txs =>
+let report = hemoflux.binding.on("blockchain.transaction", process_transaction, concurrency: 4, retries: 3) { txs =>
     let receipt = txs.try_publish("tx-1", 1700000000000, tx)
     assert receipt.status == .Accepted
 }?
@@ -34,4 +34,4 @@ For a `Partial` receipt, inspect `targets` in declaration order. For each `Full`
 
 ## Observing failures
 
-The [telemetry example](../examples/telemetry_pipeline/main.blood) binds a shareable service, maps typed errors to retryable or permanent outcomes and drains a bounded diagnostic batch after join. Replace the example's in-memory layer with an application-specific sink for real persistence. For deterministic tests, provide `kinetiq_testing.Recording` and `std.sys.Clock.Fixed`, then inspect `kinetiq_testing.Tape.read()`.
+The [telemetry example](../examples/telemetry_pipeline/main.blood) binds a shareable service, maps typed errors to retryable or permanent outcomes and drains a bounded diagnostic batch after join. Replace the example's in-memory layer with an application-specific sink for real persistence. For deterministic tests, provide `hemoflux_testing.Recording` and `std.sys.Clock.Fixed`, then inspect `hemoflux_testing.Tape.read()`.

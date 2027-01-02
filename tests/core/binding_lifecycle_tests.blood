@@ -1,8 +1,8 @@
-namespace kinetiq_core_tests
+namespace hemoflux_core_tests
 
 @tag("interleaving")
-test "kinetiq.binding.on drains two active workers and a full one-slot queue" {
-    provide { std.tasks.PoolTasks, kinetiq.Noop } {
+test "hemoflux.binding.on drains two active workers and a full one-slot queue" {
+    provide { std.tasks.PoolTasks, hemoflux.Noop } {
         let first = std.sync.WaitFlag.new()
         defer std.sync.WaitFlag.close(move first)
         let second = std.sync.WaitFlag.new()
@@ -10,11 +10,11 @@ test "kinetiq.binding.on drains two active workers and a full one-slot queue" {
         let gate = std.sync.WaitFlag.new()
         defer std.sync.WaitFlag.close(move gate)
         let full = std.sync.Atomic.new<bool>(false)
-        let r = kinetiq.binding.on<u64>("sales.order", { event, _id, _attempt =>
+        let r = hemoflux.binding.on<u64>("sales.order", { event, _id, _attempt =>
             if event.payload == 1 { first.notify_all() }
             if event.payload == 2 { second.notify_all() }
-            if event.payload <= 3 && gate.wait_timeout(5000000000) { kinetiq.Outcome.Success }
-            else { kinetiq.Outcome.Permanent("unexpected delivery or stalled producer") }
+            if event.payload <= 3 && gate.wait_timeout(5000000000) { hemoflux.Outcome.Success }
+            else { hemoflux.Outcome.Permanent("unexpected delivery or stalled producer") }
         }, concurrency: 2, capacity: 1) { orders =>
             defer gate.notify_all()
             let _ = orders.try_publish("one", 0, 1)
@@ -28,38 +28,38 @@ test "kinetiq.binding.on drains two active workers and a full one-slot queue" {
                 }
             }
         }?
-        kinetiq_testing.check_terminal(r)
+        hemoflux_testing.check_terminal(r)
         assert full.load(.Relaxed) && r.accepted == 3 && r.rejected == 1
         assert r.completed == 3 && r.attempts == 3
     }
 }
 
-test "kinetiq.binding.on cancels a late handler without retrying" {
-    provide { std.tasks.PoolTasks, kinetiq.Noop } {
+test "hemoflux.binding.on cancels a late handler without retrying" {
+    provide { std.tasks.PoolTasks, hemoflux.Noop } {
         let gate = std.sync.WaitFlag.new()
         defer std.sync.WaitFlag.close(move gate)
-        let r = kinetiq.binding.on<u64>("sales.order", { _event, _id, _attempt =>
+        let r = hemoflux.binding.on<u64>("sales.order", { _event, _id, _attempt =>
             let _ = gate.wait_cancel(.Some(2000000000))
-            if std.tasks.scope_cancelled() { kinetiq.Outcome.Retryable("late") }
-            else { kinetiq.Outcome.Permanent("deadline did not fire") }
+            if std.tasks.scope_cancelled() { hemoflux.Outcome.Retryable("late") }
+            else { hemoflux.Outcome.Permanent("deadline did not fire") }
         }, timeout_ms: 20) { orders =>
             let _ = orders.try_publish("one", 0, 1)
         }?
-        kinetiq_testing.check_terminal(r)
+        hemoflux_testing.check_terminal(r)
         assert r.cancelled == 1 && r.attempts == 1 && r.retries == 0
     }
 }
 
-test "kinetiq.binding.on skips the producer in an already cancelled scope" {
-    provide { std.tasks.PoolTasks, kinetiq.Noop } {
+test "hemoflux.binding.on skips the producer in an already cancelled scope" {
+    provide { std.tasks.PoolTasks, hemoflux.Noop } {
         let calls = std.sync.Atomic.new<u64>(0)
         let r = scope {
             std.tasks.scope_token().cancel()
-            kinetiq.binding.on("sales.order", ok) { _ =>
+            hemoflux.binding.on("sales.order", ok) { _ =>
                 let _ = calls.fetch_add(1, .Relaxed)
             }?
         }
-        kinetiq_testing.check_terminal(r)
+        hemoflux_testing.check_terminal(r)
         assert calls.load(.Relaxed) == 0 && r.attempts == 0
     }
 }
@@ -68,23 +68,23 @@ priv shareable service ShutdownSignal {
     fn received() -> bool
 }
 
-priv layer SignalShutdown: kinetiq.Hooks, ShutdownSignal {
+priv layer SignalShutdown: hemoflux.Hooks, ShutdownSignal {
     let done: std.sync.WaitFlag = std.sync.WaitFlag.new()
     fn received() -> bool { done.wait_timeout(2000000000) }
-    fn observe(event: kinetiq.Notice) -> bool {
+    fn observe(event: hemoflux.Notice) -> bool {
         if event.stage == .Shutdown { done.notify_all() }
         true
     }
-    fn record(failure: kinetiq.Failure) -> bool { true }
+    fn record(failure: hemoflux.Failure) -> bool { true }
 }
 
 @tag("interleaving")
-test "kinetiq.binding.on includes a late rejection after parent cancellation" {
+test "hemoflux.binding.on includes a late rejection after parent cancellation" {
     provide { std.tasks.PoolTasks, SignalShutdown } {
         let closed = std.sync.Atomic.new<bool>(false)
         let r = scope {
             let parent = std.tasks.scope_token()
-            kinetiq.binding.on("sales.order", ok) { orders =>
+            hemoflux.binding.on("sales.order", ok) { orders =>
                 parent.cancel()
                 // Wait for the worker group to finish before making the final offer.
                 if ShutdownSignal.received() {
@@ -93,7 +93,7 @@ test "kinetiq.binding.on includes a late rejection after parent cancellation" {
                 }
             }?
         }
-        kinetiq_testing.check_terminal(r)
+        hemoflux_testing.check_terminal(r)
         assert closed.load(.Relaxed) && r.rejected == 1 && r.accepted == 0
     }
 }

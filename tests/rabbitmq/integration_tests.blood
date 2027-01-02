@@ -1,8 +1,8 @@
 /// Each test needs a fresh, disposable loopback broker. No in-memory fallback.
-namespace kinetiq_rabbitmq
+namespace hemoflux_rabbitmq
 
 priv fn connect() -> amqp.Connection needs { amqp.Io, std.sys.Env } fails { amqp.Error } {
-    let .Some(url) = std.sys.Env.var("KINETIQ_AMQP_URL") else { fail .Config("run scripts/broker.sh") }
+    let .Some(url) = std.sys.Env.var("HEMOFLUX_AMQP_URL") else { fail .Config("run scripts/broker.sh") }
     let config = amqp.Config.from_url(url)?
     if config.host != "127.0.0.1" || config.tls { fail .Config("expected temporary local broker") }
     amqp.Connection.connect_with(config)?
@@ -10,13 +10,13 @@ priv fn connect() -> amqp.Connection needs { amqp.Io, std.sys.Env } fails { amqp
 
 priv fn subscription(name: str) -> Subscription {
     Subscription {
-        route: Route { key: kinetiq.EventKey { name: "tests.$name", version: 1 }, window: 8 },
-        id: name.clone(), retry: kinetiq.RetryPolicy { initial_ms: 1, max_ms: 3 },
+        route: Route { key: hemoflux.EventKey { name: "tests.$name", version: 1 }, window: 8 },
+        id: name.clone(), retry: hemoflux.RetryPolicy { initial_ms: 1, max_ms: 3 },
     }
 }
 
-priv fn sample(s: Subscription, id: u64) -> kinetiq.Envelope<u64> {
-    kinetiq.Envelope {
+priv fn sample(s: Subscription, id: u64) -> hemoflux.Envelope<u64> {
+    hemoflux.Envelope {
         event_id: "event-$id", key: s.route.key.clone(), timestamp_ms: 1234,
         correlation_id: .Some("trace"), causation_id: .Some("cause"), payload: id,
     }
@@ -24,9 +24,9 @@ priv fn sample(s: Subscription, id: u64) -> kinetiq.Envelope<u64> {
 
 test "broker body limit fits the configured client before adapter validation" {
     provide { std.sys.Host } {
-        let url = std.sys.Env.var("KINETIQ_AMQP_URL") ?? ""
+        let url = std.sys.Env.var("HEMOFLUX_AMQP_URL") ?? ""
         let config = amqp.Config.from_url(url)?
-        let limit = std.num.parse_u64(std.sys.Env.var("KINETIQ_BROKER_MAX_BYTES") ?? "") ?? 0
+        let limit = std.num.parse_u64(std.sys.Env.var("HEMOFLUX_BROKER_MAX_BYTES") ?? "") ?? 0
         assert limit > 0 && limit <= config.max_message_size
     }
 }
@@ -47,7 +47,7 @@ test "two routes, two competing consumers, bounded prefetch and confirm windows"
         declare_all(a, [first.clone(), second.clone()])?
         let left = first.subscribe(a)?
         let right = first.subscribe(b)?
-        let events: Vec<kinetiq.Envelope<u64>> = []
+        let events: Vec<hemoflux.Envelope<u64>> = []
         for batch in 0..4 {
             events.clear()
             for i in 0..8 { events.push(sample(first, batch * 8 + i)) }
@@ -96,7 +96,7 @@ test "mandatory return and broker nack override confirmation" {
         defer conn.close()
         let s = subscription("refusal")
         let e = sample(s, 1)
-        assert capabilities() == kinetiq.Capabilities { volatile: false, confirms: true, manual_ack: true }
+        assert capabilities() == hemoflux.Capabilities { volatile: false, confirms: true, manual_ack: true }
         assert (try publish_configured(.None, s.route, e)) is .Err(.Unavailable)
         let returns = publish_window(conn, s.route, [e.clone(), e.clone()])?
         assert returns.len() == 2 && returns[0] == .Unroutable && returns[1] == .Unroutable
@@ -216,7 +216,7 @@ test "one-shot pulls do not return untouched messages after ACK or NACK" {
         // This larger credit is for long-lived consumers only.
         s.prefetch = 8
         s.declare(ch)?
-        let batch: Vec<kinetiq.Envelope<u64>> = []
+        let batch: Vec<hemoflux.Envelope<u64>> = []
         for i in 0..8 { batch.push(sample(s, i)) }
         let results = publish_window(conn, s.route, batch)?
         assert results.len() == 8

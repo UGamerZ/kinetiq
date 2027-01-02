@@ -29,7 +29,7 @@ priv fn parse(arg: str) -> u64 {
     value
 }
 
-priv fn run(c: Config) -> str needs { std.tasks.Tasks, std.sys.Clock, kinetiq.Hooks } fails { kinetiq.ConfigError } {
+priv fn run(c: Config) -> str needs { std.tasks.Tasks, std.sys.Clock, hemoflux.Hooks } fails { hemoflux.ConfigError } {
     let obs = observations(c)
     let start = std.perf.now_ns()
     let rec = if c.raw { raw(c, obs) } else { local(c, obs)? }
@@ -37,8 +37,8 @@ priv fn run(c: Config) -> str needs { std.tasks.Tasks, std.sys.Clock, kinetiq.Ho
     report(c, obs, move rec, elapsed)
 }
 
-pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, kinetiq.ConfigError } {
-    provide { std.tasks.PoolTasks, kinetiq.Noop } {
+pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, hemoflux.ConfigError } {
+    provide { std.tasks.PoolTasks, hemoflux.Noop } {
         let args = std.os.args()
         assert args.len() == 7
         assert args[0] == "raw" || args[0] == "core"

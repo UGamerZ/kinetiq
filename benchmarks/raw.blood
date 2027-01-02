@@ -1,6 +1,6 @@
 namespace benchmarks
 
-priv fn consume(c: Config, obs: Observations, qs: Vec<std.sync.Channel<kinetiq.Envelope<Sample>>>) needs { std.tasks.Tasks } {
+priv fn consume(c: Config, obs: Observations, qs: Vec<std.sync.Channel<hemoflux.Envelope<Sample>>>) needs { std.tasks.Tasks } {
     // Same task shape as Core, including the join before returning a result.
     scope {
         let jobs = Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
@@ -23,9 +23,9 @@ priv fn consume(c: Config, obs: Observations, qs: Vec<std.sync.Channel<kinetiq.E
 }
 
 priv fn raw(c: Config, obs: Observations) -> Record needs { std.tasks.Tasks, std.sys.Clock } {
-    let qs = Vec.new_linear<std.sync.Channel<kinetiq.Envelope<Sample>>>()
+    let qs = Vec.new_linear<std.sync.Channel<hemoflux.Envelope<Sample>>>()
     for _ in 0..c.routes {
-        qs.push_linear(std.sync.Channel.new<kinetiq.Envelope<Sample>>(capacity(c)))
+        qs.push_linear(std.sync.Channel.new<hemoflux.Envelope<Sample>>(capacity(c)))
     }
     let record = scope {
         let task = fork { if !c.saturation { consume(c, obs, qs) } }

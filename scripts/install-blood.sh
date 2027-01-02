@@ -2,7 +2,7 @@
 # Extract the exact upstream release in a private directory. No system changes.
 set -eu
 version=0.0.30
-dest=${BLOOD_HOME:-"$HOME/.local/kinetiq-blood-0.0.30"}
+dest=${BLOOD_HOME:-"$HOME/.local/hemoflux-blood-0.0.30"}
 
 verify_install() {
     test -x "$1/blood" && test -s "$1/std-store/sysroot.k2" || return 1
@@ -37,7 +37,7 @@ esac
 
 parent=$(dirname "$dest")
 mkdir -p "$parent"
-tmp=$(mktemp -d "$parent/.kinetiq-installer.XXXXXXXX")
+tmp=$(mktemp -d "$parent/.hemoflux-installer.XXXXXXXX")
 cleanup() {
     # Only our private, temporary extraction may contain read-only directories.
     if [ -d "$tmp/release" ]; then

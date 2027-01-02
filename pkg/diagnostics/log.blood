@@ -1,8 +1,8 @@
-namespace kinetiq_diagnostics
+namespace hemoflux_diagnostics
 
 pub struct Batch {
     pub lines: Vec<str> = []
-    pub failures: Vec<kinetiq.Failure> = []
+    pub failures: Vec<hemoflux.Failure> = []
 }
 
 pub shareable service Buffer { fn drain() -> Batch }
@@ -10,9 +10,9 @@ pub shareable service Buffer { fn drain() -> Batch }
 /// Log labels use RFC 3986 component encoding. Split fields before decoding.
 /// Failure records keep their original values. Applications drain the buffer
 /// and perform output outside the event worker.
-pub layer Buffered: kinetiq.Hooks, Buffer {
+pub layer Buffered: hemoflux.Hooks, Buffer {
     let storage: std.sync.Shared<std.sync.Mutex<Batch>> = std.sync.Shared.new_mutex(Batch {})
-    fn observe(event: kinetiq.Notice) -> bool {
+    fn observe(event: hemoflux.Notice) -> bool {
         let line = "stage=${event.stage} subscription="
         std.enc.push_percent(mut line, event.subscription_id, .Component)
         line.push(" key=")
@@ -25,7 +25,7 @@ pub layer Buffered: kinetiq.Hooks, Buffer {
             }
         }
     }
-    fn record(failure: kinetiq.Failure) -> bool {
+    fn record(failure: hemoflux.Failure) -> bool {
         std.sync.Shared.with_mutex(storage) { mut batch =>
             if batch.failures.len() >= 64 { false } else {
                 batch.failures.push(failure.clone())

@@ -3,10 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# != 1 || -e $1 ]]; then
-    echo "usage: KINETIQ_CPUS=3,4 scripts/serial.sh NEW_RESULTS_DIRECTORY" >&2
+    echo "usage: HEMOFLUX_CPUS=3,4 scripts/serial.sh NEW_RESULTS_DIRECTORY" >&2
     exit 2
 fi
-pair=${KINETIQ_CPUS:?Set KINETIQ_CPUS to two available logical CPUs, for example 3,4}
+pair=${HEMOFLUX_CPUS:?Set HEMOFLUX_CPUS to two available logical CPUs, for example 3,4}
 taskset -c "$pair" python3 -c 'import os, sys
 if len(os.sched_getaffinity(0)) != 2: sys.exit("Exactly two CPUs are required")'
 mkdir -p "$1"

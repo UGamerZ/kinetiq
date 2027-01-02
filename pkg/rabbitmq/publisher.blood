@@ -1,4 +1,4 @@
-namespace kinetiq_rabbitmq
+namespace hemoflux_rabbitmq
 
 /// One exclusive confirm channel per bounded batch. Correlation indices are local
 /// to that channel, including when the application reuses an event ID.
@@ -19,15 +19,15 @@ pub fn Window.close(move w: Window) needs { amqp.Io } { w.channel.close() }
 
 /// A typed failure here is preflight only. Never resend after a send ambiguity.
 pub fn publish_window<T: std.Json + std.Clone>(
-    connection: amqp.Connection, route: Route, events: [kinetiq.Envelope<T>]
-) -> Vec<kinetiq.Confirmation> needs { amqp.Io } fails { amqp.Error } {
+    connection: amqp.Connection, route: Route, events: [hemoflux.Envelope<T>]
+) -> Vec<hemoflux.Confirmation> needs { amqp.Io } fails { amqp.Error } {
     let window = open(connection, route)?
     send(move window, events)?
 }
 
 pub fn send<T: std.Json + std.Clone>(
-    move window: Window, events: [kinetiq.Envelope<T>]
-) -> Vec<kinetiq.Confirmation> needs { amqp.Io } fails { amqp.Error } {
+    move window: Window, events: [hemoflux.Envelope<T>]
+) -> Vec<hemoflux.Confirmation> needs { amqp.Io } fails { amqp.Error } {
     let Window { route, channel: ch } = move window
     defer ch.close()
     if events.is_empty() || events.len() > route.window { fail .Argument("invalid route or confirm window") }
@@ -36,7 +36,7 @@ pub fn send<T: std.Json + std.Clone>(
         let body = encode(route, event) catch { _ => fail .Argument("event rejected by codec") }
         bodies.push(move body)
     }
-    let statuses = Vec.filled<kinetiq.Confirmation>(events.len(), .Rejected)
+    let statuses = Vec.filled<hemoflux.Confirmation>(events.len(), .Rejected)
     let tags: Vec<u64> = []
     for i in 0..events.len() {
         let props = amqp.Properties {
@@ -57,8 +57,8 @@ pub fn send<T: std.Json + std.Clone>(
 }
 
 // Keep every attributable return. Only an unambiguous batch permits further confirms.
-priv fn apply_returns<T>(events: [kinetiq.Envelope<T>], bodies: [str], returns: [amqp.Return],
-    mut statuses: Vec<kinetiq.Confirmation>) -> bool {
+priv fn apply_returns<T>(events: [hemoflux.Envelope<T>], bodies: [str], returns: [amqp.Return],
+    mut statuses: Vec<hemoflux.Confirmation>) -> bool {
     let ambiguous = false
     for back in returns {
         // A send timeout can leave a message on the wire without giving
@@ -76,8 +76,8 @@ priv fn apply_returns<T>(events: [kinetiq.Envelope<T>], bodies: [str], returns: 
     !ambiguous
 }
 
-priv fn resolve_window<T>(ch: amqp.Channel, events: [kinetiq.Envelope<T>], bodies: Vec<str>,
-    tags: Vec<u64>, move statuses: Vec<kinetiq.Confirmation>) -> Vec<kinetiq.Confirmation> needs { amqp.Io } {
+priv fn resolve_window<T>(ch: amqp.Channel, events: [hemoflux.Envelope<T>], bodies: Vec<str>,
+    tags: Vec<u64>, move statuses: Vec<hemoflux.Confirmation>) -> Vec<hemoflux.Confirmation> needs { amqp.Io } {
     // Capture outstanding tags before draining Basic.Return. A newer ACK
     // cannot be trusted until its preceding mandatory return has been read.
     let nacks: Option<Vec<u64>> = match move (try ch.wait_for_confirms()) {
@@ -106,8 +106,8 @@ priv fn resolve_window<T>(ch: amqp.Channel, events: [kinetiq.Envelope<T>], bodie
 }
 
 pub fn publish<T: std.Json + std.Clone>(
-    connection: amqp.Connection, route: Route, event: kinetiq.Envelope<T>
-) -> kinetiq.Confirmation needs { amqp.Io } fails { amqp.Error } {
+    connection: amqp.Connection, route: Route, event: hemoflux.Envelope<T>
+) -> hemoflux.Confirmation needs { amqp.Io } fails { amqp.Error } {
     let result = publish_window(connection, route, [event.clone()])?
     result[0]
 }
@@ -115,8 +115,8 @@ pub fn publish<T: std.Json + std.Clone>(
 /// A disabled destination or failure to establish the connection is unambiguous.
 /// Once publication starts only the confirm window decides the result.
 pub fn publish_configured<T: std.Json + std.Clone>(
-    config: Option<amqp.Config>, route: Route, event: kinetiq.Envelope<T>
-) -> kinetiq.Confirmation needs { amqp.Io } fails { kinetiq.TransportError } {
+    config: Option<amqp.Config>, route: Route, event: hemoflux.Envelope<T>
+) -> hemoflux.Confirmation needs { amqp.Io } fails { hemoflux.TransportError } {
     let .Some(options) = config else { fail .Unavailable }
     if options.timeout_ms == 0 || options.connection_timeout_ms == 0 { fail .Malformed }
     let conn = amqp.Connection.connect_with(options) catch { _ => fail .Unavailable }

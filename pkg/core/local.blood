@@ -1,4 +1,4 @@
-namespace kinetiq
+namespace hemoflux
 
 // Admission owns the left side of the accounting identity. Workers never
 // acquire this lock in the hot path, even while a large payload is copied.

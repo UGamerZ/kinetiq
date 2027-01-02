@@ -1,10 +1,10 @@
 Package {
-    name: "kinetiq_rabbitmq"
+    name: "hemoflux_rabbitmq"
     version: "0.1.0"
     caps: [.Clock, .Fs, .Net, .Random, .Scheduler]
     test_caps: [.Env]
     deps: [
-        Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }
+        Dep { name: "hemoflux", caps: [.Clock, .Scheduler] }
         Dep {
             name: "amqp"
             source: .Git { url: "https://github.com/infinitytmbots/amqp.blood", rev: "bc7b6aa00649a130ac9950269734cf713ec6d738" }

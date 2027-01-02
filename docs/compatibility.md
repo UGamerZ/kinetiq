@@ -13,4 +13,4 @@ Heap profiling, native guard modes and fault injection run on Linux. Tag install
 
 The root workspace pins Blood 0.0.30. Its release archive contains the precompiled standard library. Clang 19.1.7 was used locally. See [minimum host requirements](packaging.md) and [security limitations](../SECURITY.md). The VM is used for pure policies, a small interleaving model and deterministic simulated time. Native PoolTasks tests cover OS concurrency, timing and shutdown. The VM cannot substitute for those checks.
 
-Kinetiq 0.1.0 has no stability promise across pre-1.0 releases. Pin a revision, keep the lock and run the independent consumer on upgrades. Wire version 1 is distinct from the compiler, package and application schema versions. Reject unsupported versions at ingress.
+Hemoflux 0.1.0 has no stability promise across pre-1.0 releases. Pin a revision, keep the lock and run the independent consumer on upgrades. Wire version 1 is distinct from the compiler, package and application schema versions. Reject unsupported versions at ingress.

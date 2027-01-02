@@ -1,4 +1,4 @@
-namespace kinetiq_core_tests
+namespace hemoflux_core_tests
 
 // Expose a precise interleaving to the publisher. The observer must stay
 // paused even if the serving scope was just cancelled.
@@ -7,25 +7,25 @@ priv shareable service Pause {
     fn resume()
 }
 
-priv layer PauseAt(stage: kinetiq.Stage): kinetiq.Hooks, Pause {
+priv layer PauseAt(stage: hemoflux.Stage): hemoflux.Hooks, Pause {
     let entered: std.sync.WaitFlag = std.sync.WaitFlag.new()
     let gate: std.sync.WaitFlag = std.sync.WaitFlag.new()
     fn arrived() -> bool { entered.wait_timeout(2000000000) }
     fn resume() { gate.notify_all() }
-    fn observe(event: kinetiq.Notice) -> bool {
+    fn observe(event: hemoflux.Notice) -> bool {
         if event.stage == stage && event.event_id == "order-1" {
             entered.notify_all()
             return gate.wait_timeout(5000000000)
         }
         true
     }
-    fn record(failure: kinetiq.Failure) -> bool { false }
+    fn record(failure: hemoflux.Failure) -> bool { false }
 }
 
 test "T08 cancellation closes intake before sweeping a nonempty route" {
-    provide { PauseAt(kinetiq.Stage.Cancelled), std.tasks.PoolTasks } {
-        let e = kinetiq.open<u64>([config("busy")], kinetiq.Limits {})?
-        defer kinetiq.release(move e)
+    provide { PauseAt(hemoflux.Stage.Cancelled), std.tasks.PoolTasks } {
+        let e = hemoflux.open<u64>([config("busy")], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
         for i in 0..3 { assert e.try_publish(order(i)).status == .Accepted }
         let entered = std.sync.WaitFlag.new()
@@ -34,10 +34,10 @@ test "T08 cancellation closes intake before sweeping a nonempty route" {
         defer std.sync.WaitFlag.close(move gate)
         scope {
             let job = fork {
-                kinetiq.serve(e) { _event, _id, _attempt =>
+                hemoflux.serve(e) { _event, _id, _attempt =>
                     entered.notify_all()
                     let _ = gate.wait_cancel(.Some(5000000000))
-                    kinetiq.Outcome.Success
+                    hemoflux.Outcome.Success
                 }
             }
             let running = entered.wait_timeout(2000000000)
@@ -50,34 +50,34 @@ test "T08 cancellation closes intake before sweeping a nonempty route" {
             assert status == .Closed
         }
         let r = e.report()
-        kinetiq_testing.check_terminal(r)
+        hemoflux_testing.check_terminal(r)
         assert r.accepted == 3 && r.cancelled == 3 && r.rejected == 1
         assert r.attempts == 1 && r.observer_errors == 0
     }
 }
 
 test "T08 external stop cancels a scheduled retry before the next attempt" {
-    provide { PauseAt(kinetiq.Stage.Retrying), std.tasks.PoolTasks } {
+    provide { PauseAt(hemoflux.Stage.Retrying), std.tasks.PoolTasks } {
         let c = config("busy")
         c.retry.initial_ms = 2000
-        let e = kinetiq.open<u64>([c], kinetiq.Limits { shutdown_ms: 20 })?
-        defer kinetiq.release(move e)
+        let e = hemoflux.open<u64>([c], hemoflux.Limits { shutdown_ms: 20 })?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
         assert e.try_publish(order(1)).status == .Accepted
         let calls = std.sync.Atomic.new<u64>(0)
         scope {
             let job = fork {
-                kinetiq.serve(e) { _event, _id, _attempt =>
+                hemoflux.serve(e) { _event, _id, _attempt =>
                     let _ = calls.fetch_add(1, .Relaxed)
-                    kinetiq.Outcome.Retryable("again")
+                    hemoflux.Outcome.Retryable("again")
                 }
             }
             let retrying = Pause.arrived()
-            let m = e.metrics("busy") ?? kinetiq.Counters {}
+            let m = e.metrics("busy") ?? hemoflux.Counters {}
             let stopped = e.stop()
             Pause.resume()
             let r = std.tasks.Task.join_ok(move job)
-            kinetiq_testing.check_terminal(r)
+            hemoflux_testing.check_terminal(r)
             assert retrying && stopped && r.observer_errors == 0
             assert m.attempts == 1 && m.retries == 1 && m.in_flight == 1 && m.queued == 0
             assert r.accepted == 1 && r.cancelled == 1 && r.attempts == 1 && r.retries == 1
@@ -88,24 +88,24 @@ test "T08 external stop cancels a scheduled retry before the next attempt" {
 }
 
 test "T09 cancellation before a Started observer returns skips side effects" {
-    provide { PauseAt(kinetiq.Stage.Started), std.tasks.PoolTasks } {
-        let e = kinetiq.open<u64>([config("busy")], kinetiq.Limits { shutdown_ms: 0 })?
-        defer kinetiq.release(move e)
+    provide { PauseAt(hemoflux.Stage.Started), std.tasks.PoolTasks } {
+        let e = hemoflux.open<u64>([config("busy")], hemoflux.Limits { shutdown_ms: 0 })?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
         assert e.try_publish(order(1)).status == .Accepted
         let calls = std.sync.Atomic.new<u64>(0)
         scope {
             let job = fork {
-                kinetiq.serve(e) { _event, _id, _attempt =>
+                hemoflux.serve(e) { _event, _id, _attempt =>
                     let _ = calls.fetch_add(1, .Relaxed)
-                    kinetiq.Outcome.Success
+                    hemoflux.Outcome.Success
                 }
             }
             let started = Pause.arrived()
             let stopped = e.stop()
             Pause.resume()
             let r = std.tasks.Task.join_ok(move job)
-            kinetiq_testing.check_terminal(r)
+            hemoflux_testing.check_terminal(r)
             assert started && stopped && r.cancelled == 1 && r.observer_errors == 0
             assert calls.load(.Acquire) == 0
             assert r.attempts == 0 && r.retries == 0
@@ -114,9 +114,9 @@ test "T09 cancellation before a Started observer returns skips side effects" {
 }
 
 test "T13 stop between fanout targets returns Accepted then Closed" {
-    provide { PauseAt(kinetiq.Stage.Enqueued), std.tasks.PoolTasks } {
-        let e = kinetiq.open<u64>([config("first"), config("next")], kinetiq.Limits {})?
-        defer kinetiq.release(move e)
+    provide { PauseAt(hemoflux.Stage.Enqueued), std.tasks.PoolTasks } {
+        let e = hemoflux.open<u64>([config("first"), config("next")], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
         scope {
             let publisher = fork { e.try_publish(order(1)) }
@@ -124,8 +124,8 @@ test "T13 stop between fanout targets returns Accepted then Closed" {
             let stopped = e.stop()
             Pause.resume()
             let receipt = std.tasks.Task.join_ok(move publisher)
-            let r = kinetiq.serve(e, ok)
-            kinetiq_testing.check_terminal(r)
+            let r = hemoflux.serve(e, ok)
+            hemoflux_testing.check_terminal(r)
             assert first && stopped && receipt.status == .Partial
             assert receipt.targets.len() == 2
             assert receipt.targets[0].id == "first" && receipt.targets[0].status == .Accepted

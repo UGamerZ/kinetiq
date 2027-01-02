@@ -1,4 +1,4 @@
-namespace kinetiq_rabbitmq
+namespace hemoflux_rabbitmq
 
 // Keep these fixtures independent of the encoder. The strings in the arguments
 // are JSON source, so test cases can carry deliberately unpaired escapes.
@@ -47,7 +47,7 @@ priv struct Reading { measured: f64, previous: Option<f64> }
 @tag("pure")
 test "reject null for a required numeric value while preserving optional values" {
     let s = subscription("float")
-    let e = kinetiq.Envelope {
+    let e = hemoflux.Envelope {
         key: s.route.key.clone(), event_id: "n1", timestamp_ms: 1,
         payload: Reading { measured: 1.25, previous: .None },
     }
@@ -112,7 +112,7 @@ test "a non-finite float at the end of a batch prevents every send" {
         defer ch.close()
         let s = subscription("float")
         s.declare(ch)?
-        let first = kinetiq.Envelope {
+        let first = hemoflux.Envelope {
             key: s.route.key.clone(), event_id: "n1", timestamp_ms: 1, payload: 0.5f32,
         }
         let last = first.clone()

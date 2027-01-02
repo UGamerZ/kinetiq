@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 required=(
     README.md LICENSE SECURITY.md CONTRIBUTING.md CHANGELOG.md AGENTS.md
     .github/ISSUE_TEMPLATE/bug.md .github/ISSUE_TEMPLATE/proposal.md
-    docs/spec-v0.1.0.md docs/implementation-plan.md docs/progress.md
+    docs/hemoflux.svg docs/spec-v0.1.0.md docs/implementation-plan.md docs/progress.md
     docs/release-notes.md docs/compatibility.md docs/packaging.md
     docs/quickstart.md docs/api.md docs/architecture.md docs/semantics.md
     docs/transport-contract.md docs/rabbitmq.md docs/spikes.md docs/testing.md

@@ -1,6 +1,6 @@
 namespace negative
 
-pub fn invalid() -> kinetiq.Engine<view str> fails { kinetiq.ConfigError } {
-    let q = kinetiq.Subscription { id: "a", key: kinetiq.EventKey { name: "a.b", version: 1 } }
-    kinetiq.open<view str>([q], kinetiq.Limits {})?
+pub fn invalid() -> hemoflux.Engine<view str> fails { hemoflux.ConfigError } {
+    let q = hemoflux.Subscription { id: "a", key: hemoflux.EventKey { name: "a.b", version: 1 } }
+    hemoflux.open<view str>([q], hemoflux.Limits {})?
 }

@@ -1,15 +1,15 @@
-namespace kinetiq_core_tests
+namespace hemoflux_core_tests
 
 // Compare the public API with two plain lists. There are no workers until
 // admission closes, so every receipt and each per-route FIFO is predictable.
 // 0 = both, 1 = a, 2 = b, 3 = unknown, 4 = stop. A stop can repeat.
-priv fn check_trace(code: u64, left: u64, right: u64, budget: u64) needs { kinetiq.Hooks, kinetiq_testing.Tape, std.tasks.Tasks } fails { kinetiq.ConfigError } {
+priv fn check_trace(code: u64, left: u64, right: u64, budget: u64) needs { hemoflux.Hooks, hemoflux_testing.Tape, std.tasks.Tasks } fails { hemoflux.ConfigError } {
     let a = config("a")
     let b = config("b")
     a.capacity = left
     b.capacity = right
-    let e = kinetiq.open<u64>([a, b], kinetiq.Limits { pending: budget })?
-    defer kinetiq.release(move e)
+    let e = hemoflux.open<u64>([a, b], hemoflux.Limits { pending: budget })?
+    defer hemoflux.release(move e)
     assert e.start() == .Started
     let ids = ["a", "b", "absent"]
     let caps = [left, right]
@@ -33,11 +33,11 @@ priv fn check_trace(code: u64, left: u64, right: u64, budget: u64) needs { kinet
         let accepted: u64 = 0
         for j in 0..width {
             let i = if broadcast { j } else { op - 1 }
-            let status = if closed { kinetiq.Status.Closed }
-                else if i == 2 { kinetiq.Status.NoRoute }
+            let status = if closed { hemoflux.Status.Closed }
+                else if i == 2 { hemoflux.Status.NoRoute }
                 else if expected[i].len() == caps[i] || expected[0].len() + expected[1].len() == budget {
-                    kinetiq.Status.Full
-                } else { kinetiq.Status.Accepted }
+                    hemoflux.Status.Full
+                } else { hemoflux.Status.Accepted }
             assert r.targets[j].id == ids[i] && r.targets[j].status == status
             if status == .Accepted {
                 expected[i].push(event.event_id.clone())
@@ -48,19 +48,19 @@ priv fn check_trace(code: u64, left: u64, right: u64, budget: u64) needs { kinet
         else if accepted == width { assert r.status == .Accepted }
         else { assert r.status == .Partial }
         for i in 0..2 {
-            let m = e.metrics(ids[i]) ?? kinetiq.Counters {}
+            let m = e.metrics(ids[i]) ?? hemoflux.Counters {}
             assert m.queued == expected[i].len() && m.accepted == m.queued
             assert m.rejected == rejected[i] && m.in_flight == 0
         }
     }
     assert e.stop() == !closed
-    let r = kinetiq.serve(e, ok)
-    kinetiq_testing.check_terminal(r)
+    let r = hemoflux.serve(e, ok)
+    hemoflux_testing.check_terminal(r)
     assert r.completed == expected[0].len() + expected[1].len()
     assert r.attempts == r.completed && r.accepted == r.completed
     assert r.rejected == rejected[0] + rejected[1] + rejected[2]
     let seen = [0u64, 0u64]
-    for notice in kinetiq_testing.Tape.read().events {
+    for notice in hemoflux_testing.Tape.read().events {
         if notice.stage != .Succeeded { continue }
         let i: u64 = if notice.subscription_id == "a" { 0 } else { 1 }
         assert notice.subscription_id == ids[i] && seen[i] < expected[i].len()
@@ -69,7 +69,7 @@ priv fn check_trace(code: u64, left: u64, right: u64, budget: u64) needs { kinet
     }
     for i in 0..2 {
         assert seen[i] == expected[i].len()
-        let m = e.metrics(ids[i]) ?? kinetiq.Counters {}
+        let m = e.metrics(ids[i]) ?? hemoflux.Counters {}
         assert m.queued == 0 && m.in_flight == 0 && m.completed == seen[i]
     }
 }
@@ -79,7 +79,7 @@ test "T04 T05 T08 T10 T15 compare 1500 traces to two FIFO lists" {
         for right in 1..3 {
             for budget in 1..4 {
                 for code in 0..125 {
-                    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
+                    provide { hemoflux_testing.Recording, std.tasks.PoolTasks } {
                         check_trace(code, left, right, budget)?
                     }
                 }
@@ -89,13 +89,13 @@ test "T04 T05 T08 T10 T15 compare 1500 traces to two FIFO lists" {
 }
 
 test "T06 T07 T12 mixed terminal outcomes keep separate attempt counts for each copy" {
-    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
+    provide { hemoflux_testing.Recording, std.tasks.PoolTasks } {
         let retry = config("retry")
         retry.retry.max_attempts = 10
         let once = config("once")
         once.retry.max_attempts = 1
-        let e = kinetiq.open<u64>([retry, once, config("cancel"), config("ack")], kinetiq.Limits {})?
-        defer kinetiq.release(move e)
+        let e = hemoflux.open<u64>([retry, once, config("cancel"), config("ack")], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
         let event = order(42)
         event.timestamp_ms = 4321000
@@ -106,24 +106,24 @@ test "T06 T07 T12 mixed terminal outcomes keep separate attempt counts for each 
         event.correlation_id = .None
         event.causation_id = .None
         assert e.stop()
-        let r = kinetiq.serve(e) { msg, id, n =>
+        let r = hemoflux.serve(e) { msg, id, n =>
             if msg.event_id != "order-42" || msg.timestamp_ms != 4321000 || msg.payload != 42 ||
                 (msg.correlation_id ?? "") != "group" || (msg.causation_id ?? "") != "parent" {
-                return kinetiq.Outcome.Permanent("lost metadata")
+                return hemoflux.Outcome.Permanent("lost metadata")
             }
-            if id == "cancel" { return kinetiq.Outcome.Cancelled }
-            if id == "ack" || (id == "retry" && n == 10) { return kinetiq.Outcome.Success }
-            kinetiq.Outcome.Retryable("transient")
+            if id == "cancel" { return hemoflux.Outcome.Cancelled }
+            if id == "ack" || (id == "retry" && n == 10) { return hemoflux.Outcome.Success }
+            hemoflux.Outcome.Retryable("transient")
         }
-        kinetiq_testing.check_terminal(r)
+        hemoflux_testing.check_terminal(r)
         assert r.completed == 2 && r.failed == 1 && r.cancelled == 1
         assert r.attempts == 13 && r.retries == 9 && r.sink_errors == 0
-        let tape = kinetiq_testing.Tape.read()
+        let tape = hemoflux_testing.Tape.read()
         assert tape.failures.len() == 1
         let f = tape.failures[0]
         assert f.event_id == "order-42" && f.reason == "transient" && f.subscription_id == "once" && f.attempts == 1
         for id in ["once", "cancel", "ack", "retry"] {
-            let m = e.metrics(id) ?? kinetiq.Counters {}
+            let m = e.metrics(id) ?? hemoflux.Counters {}
             assert m.accepted == 1 && m.queued == 0 && m.in_flight == 0
             if id == "retry" { assert m.completed == 1 && m.attempts == 10 && m.retries == 9 }
             else { assert m.attempts == 1 && m.retries == 0 }
@@ -135,22 +135,22 @@ test "T06 T07 T12 mixed terminal outcomes keep separate attempt counts for each 
 }
 
 test "T07 T12 Noop reports each missing failure destination exactly once" {
-    provide { kinetiq.Noop, std.tasks.PoolTasks } {
-        let e = kinetiq.open<u64>([config("a")], kinetiq.Limits {})?
-        defer kinetiq.release(move e)
+    provide { hemoflux.Noop, std.tasks.PoolTasks } {
+        let e = hemoflux.open<u64>([config("a")], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
         for n in 0..4 { assert e.try_publish(order(n)).status == .Accepted }
         assert e.stop()
-        let r = kinetiq.serve(e) { msg, _id, _n =>
-            if msg.payload == 0 { kinetiq.Outcome.Success }
-            else if msg.payload == 1 { kinetiq.Outcome.Cancelled }
-            else if msg.payload == 2 { kinetiq.Outcome.Permanent("invalid") }
-            else { kinetiq.Outcome.Retryable("retry") }
+        let r = hemoflux.serve(e) { msg, _id, _n =>
+            if msg.payload == 0 { hemoflux.Outcome.Success }
+            else if msg.payload == 1 { hemoflux.Outcome.Cancelled }
+            else if msg.payload == 2 { hemoflux.Outcome.Permanent("invalid") }
+            else { hemoflux.Outcome.Retryable("retry") }
         }
-        kinetiq_testing.check_terminal(r)
+        hemoflux_testing.check_terminal(r)
         assert r.completed == 1 && r.cancelled == 1 && r.failed == 2
         assert r.attempts == 6 && r.retries == 2 && r.sink_errors == 2 && r.observer_errors == 0
-        let m = e.metrics("a") ?? kinetiq.Counters {}
+        let m = e.metrics("a") ?? hemoflux.Counters {}
         assert m.sink_errors == 2 && m.observer_errors == 0 && m.failed == 2
     }
 }
@@ -158,38 +158,38 @@ test "T07 T12 Noop reports each missing failure destination exactly once" {
 // Real sleep spans multiple 10 ms cancellation checks, with a short last step.
 // Wait for two successful backoffs before completing the same logical event.
 test "T06 nonzero backoff completes with a capped second delay" {
-    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
+    provide { hemoflux_testing.Recording, std.tasks.PoolTasks } {
         let c = config("delayed")
         c.retry.initial_ms = 23
         c.retry.max_ms = 35
-        let e = kinetiq.open<u64>([c], kinetiq.Limits {})?
-        defer kinetiq.release(move e)
+        let e = hemoflux.open<u64>([c], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
         assert e.try_publish(order(7)).status == .Accepted
         assert e.stop()
         let last = std.sync.Atomic.new<u64>(0)
-        let r = kinetiq.serve(e) { msg, id, attempt =>
+        let r = hemoflux.serve(e) { msg, id, attempt =>
             let start = std.perf.now_ns()
             let prior = last.load(.Acquire)
             if msg.event_id != "order-7" || msg.payload != 7 || id != "delayed" ||
                 (attempt == 2 && start - prior < 23000000) ||
                 (attempt == 3 && start - prior < 35000000) {
-                return kinetiq.Outcome.Permanent("early retry or wrong delivery")
+                return hemoflux.Outcome.Permanent("early retry or wrong delivery")
             }
             last.store(start, .Release)
-            if attempt == 3 { kinetiq.Outcome.Success }
-            else { kinetiq.Outcome.Retryable("temporary") }
+            if attempt == 3 { hemoflux.Outcome.Success }
+            else { hemoflux.Outcome.Retryable("temporary") }
         }
-        kinetiq_testing.check_terminal(r)
+        hemoflux_testing.check_terminal(r)
         assert r.completed == 1 && r.attempts == 3 && r.retries == 2 && r.elapsed_ms >= 58
-        assert kinetiq_testing.Tape.read().failures.is_empty()
+        assert hemoflux_testing.Tape.read().failures.is_empty()
     }
 }
 
 test "T12 handler duration includes both attempts without charging an idle subscription" {
-    provide { kinetiq_testing.Recording, std.tasks.PoolTasks } {
-        let e = kinetiq.open<u64>([config("active"), config("idle")], kinetiq.Limits {})?
-        defer kinetiq.release(move e)
+    provide { hemoflux_testing.Recording, std.tasks.PoolTasks } {
+        let e = hemoflux.open<u64>([config("active"), config("idle")], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
         assert e.start() == .Started
         assert e.try_publish_to("active", order(1)).status == .Accepted
         assert e.stop()
@@ -197,18 +197,18 @@ test "T12 handler duration includes both attempts without charging an idle subsc
         defer std.sync.WaitFlag.close(move waiting)
         let measured = std.sync.Atomic.new<u64>(0)
         let before = std.perf.now_ns()
-        let r = kinetiq.serve(e) { _msg, _id, n =>
+        let r = hemoflux.serve(e) { _msg, _id, n =>
             let start = std.perf.now_ns()
             let _ = waiting.wait_timeout(2000000)
             let _ = measured.fetch_add(std.perf.now_ns() - start, .Relaxed)
-            if n == 1 { kinetiq.Outcome.Retryable("one more") } else { kinetiq.Outcome.Success }
+            if n == 1 { hemoflux.Outcome.Retryable("one more") } else { hemoflux.Outcome.Success }
         }
         let elapsed = std.perf.now_ns() - before
-        kinetiq_testing.check_terminal(r)
+        hemoflux_testing.check_terminal(r)
         assert r.attempts == 2 && r.completed == 1
-        let active = e.metrics("active") ?? kinetiq.Counters {}
+        let active = e.metrics("active") ?? hemoflux.Counters {}
         assert measured.load(.Acquire) > 0
         assert active.handler_ns >= measured.load(.Acquire) && active.handler_ns <= elapsed
-        assert (e.metrics("idle") ?? kinetiq.Counters {}).handler_ns == 0
+        assert (e.metrics("idle") ?? hemoflux.Counters {}).handler_ns == 0
     }
 }

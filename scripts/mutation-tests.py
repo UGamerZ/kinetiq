@@ -97,7 +97,7 @@ def execute(work, pattern, *, fault=False):
 
 
 def main():
-    with TemporaryDirectory(prefix="kinetiq-mutations-") as folder:
+    with TemporaryDirectory(prefix="hemoflux-mutations-") as folder:
         work = Path(folder)
         for member in ("pkg/core", "pkg/testing", "tests/core"):
             shutil.copytree(ROOT / member, work / member)

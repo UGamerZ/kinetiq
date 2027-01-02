@@ -1,4 +1,4 @@
-namespace kinetiq
+namespace hemoflux
 
 @derive(Eq, Show)
 pub struct EventKey { pub name: str, pub version: u64 }

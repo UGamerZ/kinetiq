@@ -19,7 +19,7 @@ priv struct Counts {
 }
 
 // One consumer. Strict ordinal checks catch duplicate, lost and reordered items.
-priv fn handle(c: Config, sink: Sink, event: kinetiq.Envelope<Item>) {
+priv fn handle(c: Config, sink: Sink, event: hemoflux.Envelope<Item>) {
     let x = event.payload
     assert sink.next.load(.Relaxed) == x.seq
     assert x.body.len() == c.size && x.body[0] == (x.seq % 256).to_u8() && x.body[c.size - 1] == 42
@@ -35,7 +35,7 @@ priv fn pause(full: u64) -> u64 needs { std.tasks.Tasks } {
 }
 
 // Once a logical offer starts, finish it with the same ID even across Full.
-priv fn raw_offer(q: std.sync.Channel<kinetiq.Envelope<Item>>, event: kinetiq.Envelope<Item>) -> (u64, u64) needs { std.tasks.Tasks } {
+priv fn raw_offer(q: std.sync.Channel<hemoflux.Envelope<Item>>, event: hemoflux.Envelope<Item>) -> (u64, u64) needs { std.tasks.Tasks } {
     let pending = event.clone()
     let full: u64 = 0
     let paused: u64 = 0
@@ -51,8 +51,8 @@ priv fn raw_offer(q: std.sync.Channel<kinetiq.Envelope<Item>>, event: kinetiq.En
     }
 }
 
-priv fn core_offer(e: kinetiq.Engine<Item>, event: kinetiq.Envelope<Item>, reuse: bool,
-    mut targets: Vec<kinetiq.Target>) -> (u64, u64) needs { std.tasks.Tasks, kinetiq.Hooks } {
+priv fn core_offer(e: hemoflux.Engine<Item>, event: hemoflux.Envelope<Item>, reuse: bool,
+    mut targets: Vec<hemoflux.Target>) -> (u64, u64) needs { std.tasks.Tasks, hemoflux.Hooks } {
     let full: u64 = 0
     let paused: u64 = 0
     loop {
@@ -76,10 +76,10 @@ priv fn core_offer(e: kinetiq.Engine<Item>, event: kinetiq.Envelope<Item>, reuse
 }
 
 priv fn produce(c: Config, enqueue: Histogram,
-    send: (kinetiq.Envelope<Item>, mut Vec<kinetiq.Target>) -> (u64, u64) from { send },
+    send: (hemoflux.Envelope<Item>, mut Vec<hemoflux.Target>) -> (u64, u64) from { send },
     drained: u64 -> bool from { drained }) -> Counts needs { std.sys.Clock, std.tasks.Tasks } {
-    let event = kinetiq.Envelope {
-        event_id: "", key: kinetiq.EventKey { name: "test.sustained", version: 1 },
+    let event = hemoflux.Envelope {
+        event_id: "", key: hemoflux.EventKey { name: "test.sustained", version: 1 },
         timestamp_ms: std.sys.Clock.wall().ns.to_u64() / 1000000,
         payload: Item { body: Vec.filled<u8>(c.size, 42), seq: 0, before: 0, measured: false }
     }
@@ -90,7 +90,7 @@ priv fn produce(c: Config, enqueue: Histogram,
     let pauses: u64 = 0
     let pause_ns: u64 = 0
     let longest_streak: u64 = 0
-    let targets = Vec.new<kinetiq.Target>()
+    let targets = Vec.new<hemoflux.Target>()
     let seq: u64 = 0
     let start: u64 = 0
     let allocs: u64 = 0
@@ -139,7 +139,7 @@ priv fn produce(c: Config, enqueue: Histogram,
 }
 
 priv fn raw(c: Config, sink: Sink, enqueue: Histogram) -> Counts needs { std.tasks.Tasks, std.sys.Clock } {
-    let q = std.sync.Channel.new<kinetiq.Envelope<Item>>(64)
+    let q = std.sync.Channel.new<hemoflux.Envelope<Item>>(64)
     defer std.sync.Channel.release(move q)
     scope {
         let task = fork {
@@ -158,20 +158,20 @@ priv fn raw(c: Config, sink: Sink, enqueue: Histogram) -> Counts needs { std.tas
 }
 
 priv fn core(c: Config, sink: Sink, enqueue: Histogram) -> Counts
-    needs { std.tasks.Tasks, std.sys.Clock, kinetiq.Hooks } fails { kinetiq.ConfigError } {
-    let sub = kinetiq.Subscription {
-        id: "single", key: kinetiq.EventKey { name: "test.sustained", version: 1 },
+    needs { std.tasks.Tasks, std.sys.Clock, hemoflux.Hooks } fails { hemoflux.ConfigError } {
+    let sub = hemoflux.Subscription {
+        id: "single", key: hemoflux.EventKey { name: "test.sustained", version: 1 },
         capacity: 64, concurrency: 1
     }
-    let e = kinetiq.open<Item>([sub], kinetiq.Limits { pending: 65 })?
-    defer kinetiq.release(move e)
+    let e = hemoflux.open<Item>([sub], hemoflux.Limits { pending: 65 })?
+    defer hemoflux.release(move e)
     assert e.start() == .Started
     scope {
         let task = fork {
-            kinetiq.serve(e) { event, id, attempt =>
+            hemoflux.serve(e) { event, id, attempt =>
                 assert id == "single" && attempt == 1
                 handle(c, sink, event)
-                kinetiq.Outcome.Success
+                hemoflux.Outcome.Success
             }
         }
         let result = produce(c, enqueue, { event, mut targets => core_offer(e, event, c.reuse, mut targets) }, { n => e.report().completed == n })
@@ -192,8 +192,8 @@ priv fn positive(s: str) -> u64 {
     value
 }
 
-pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, kinetiq.ConfigError } {
-    provide { std.tasks.PoolTasks, kinetiq.Noop } {
+pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, hemoflux.ConfigError } {
+    provide { std.tasks.PoolTasks, hemoflux.Noop } {
         let args = std.os.args()
         assert args.len() == 4 && (args[0] == "raw" || args[0] == "core" || args[0] == "reuse")
         let c = Config {

@@ -1,4 +1,4 @@
-namespace kinetiq
+namespace hemoflux
 
 /// Wire confirmation and consumer settlement are independent of local admission.
 @derive(Copy, Eq, Show)

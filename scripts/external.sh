@@ -7,7 +7,7 @@ usage() {
     exit 2
 }
 if (( $# > 2 )) || { (( $# == 2 )) && [[ $2 != --github || -z $1 ]]; }; then usage; fi
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/kinetiq-import.XXXXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/hemoflux-import.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/app"
 
@@ -24,7 +24,7 @@ case ${1:-} in
     --git|--tag)
         # In CI this exercises fetched-package enforcement on the actual commit.
         url="file://$root"
-        if [[ ${2:-} == --github ]]; then url='https://github.com/UGamerZ/kinetiq.git'; fi
+        if [[ ${2:-} == --github ]]; then url='https://github.com/UGamerZ/hemoflux.git'; fi
         rev=$(git -C "$root" rev-parse --verify HEAD)
         # Match the consumer to the installed revision, even with local edits.
         git -C "$root" show "$rev:examples/hello_events/main.blood" > "$tmp/app/main.blood"
@@ -56,7 +56,7 @@ Package {
     entry: "hello_events.main"
     $pin
     caps: [.Stdio, .Scheduler, .Clock]
-    deps: [Dep { name: "kinetiq", source: $source, caps: [.Clock, .Scheduler] }]
+    deps: [Dep { name: "hemoflux", source: $source, caps: [.Clock, .Scheduler] }]
 }
 MANIFEST
 blood pkg lock

@@ -1,4 +1,4 @@
-# Testing Kinetiq
+# Testing Hemoflux
 
 Run from the repository root with [Blood 0.0.30 and Python 3.10+](packaging.md). Start with `scripts/check.sh` to check and lint the workspace, build the local examples and verify their output.
 
@@ -25,7 +25,7 @@ The [queue reclamation tests](../tests/internal/reclaim_tests.blood) inspect pri
 
 | Scenario | Tests |
 |---|---|
-| `kinetiq.binding.on` | [Defaults, invalid options, delivery and retries](../tests/core/binding_tests.blood), [capacity, deadlines and parent cancellation](../tests/core/binding_lifecycle_tests.blood) |
+| `hemoflux.binding.on` | [Defaults, invalid options, delivery and retries](../tests/core/binding_tests.blood), [capacity, deadlines and parent cancellation](../tests/core/binding_lifecycle_tests.blood) |
 | T01–T05, T10, T15 | [Typed dispatch and competing workers](../tests/core/contract_tests.blood), [FIFO and partial fan-out](../tests/core/reference_tests.blood), [capacity and credit races](../tests/core/interleaving_tests.blood) |
 | T06–T07 | [Retry delays and outcomes](../tests/core/reference_tests.blood), [policy boundaries and identity](../tests/core/boundary_tests.blood), [failure reporting](../tests/core/contract_tests.blood) |
 | T08–T09, T13 | [Publish during stop](../tests/core/lifecycle_tests.blood), [cancellation between callbacks](../tests/core/cancellation_tests.blood), [per-handler deadlines and pool saturation](../tests/core/additional_tests.blood) |

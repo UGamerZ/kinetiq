@@ -165,7 +165,7 @@ def main():
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
     else:
-        args.output = Path(tempfile.mkdtemp(prefix="kinetiq-sustained-"))
+        args.output = Path(tempfile.mkdtemp(prefix="hemoflux-sustained-"))
     print(f"Writing native observations to {args.output}", flush=True)
     info = metadata(args)
     (args.output / "environment.json").write_text(json.dumps(info, indent=2) + "\n")

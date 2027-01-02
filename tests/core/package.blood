@@ -1,9 +1,9 @@
 Package {
-    name: "kinetiq_core_tests"
+    name: "hemoflux_core_tests"
     caps: []
     test_caps: [.Clock, .Scheduler]
     test_deps: [
-        Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }
-        Dep { name: "kinetiq_testing", caps: [.Clock, .Scheduler] }
+        Dep { name: "hemoflux", caps: [.Clock, .Scheduler] }
+        Dep { name: "hemoflux_testing", caps: [.Clock, .Scheduler] }
     ]
 }

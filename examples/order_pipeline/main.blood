@@ -3,11 +3,11 @@ namespace order_pipeline
 @derive(Copy) priv struct Order { units: u64, cents_each: u64 }
 @derive(Copy) priv struct Invoice { total_cents: u64 }
 
-priv fn invoice(order: kinetiq.Envelope<Order>, invoices: kinetiq.Engine<Invoice>) -> kinetiq.Outcome
-    needs { kinetiq.Hooks } {
-    let event = kinetiq.Envelope {
+priv fn invoice(order: hemoflux.Envelope<Order>, invoices: hemoflux.Engine<Invoice>) -> hemoflux.Outcome
+    needs { hemoflux.Hooks } {
+    let event = hemoflux.Envelope {
         event_id: "invoice-${order.event_id}",
-        key: kinetiq.EventKey { name: "invoices.issued", version: 1 },
+        key: hemoflux.EventKey { name: "invoices.issued", version: 1 },
         timestamp_ms: order.timestamp_ms, causation_id: .Some(order.event_id.clone()),
         payload: Invoice { total_cents: order.payload.units * order.payload.cents_each }
     }
@@ -20,33 +20,33 @@ priv fn invoice(order: kinetiq.Envelope<Order>, invoices: kinetiq.Engine<Invoice
     }
 }
 
-pub fn main() fails { kinetiq.TopologyError, kinetiq.ConfigError, std.sys.IoError } {
-    provide { std.tasks.PoolTasks, std.sys.SystemStdio, kinetiq.Noop } {
-        let placed = kinetiq.EventKey { name: "orders.placed", version: 1 }
-        let groups: Vec<Vec<kinetiq.Subscription>> = [
-            [kinetiq.Subscription { id: "price", key: placed.clone(), concurrency: 2, capacity: 4 }],
-            [kinetiq.Subscription { id: "audit", key: kinetiq.EventKey { name: "invoices.issued", version: 1 }, capacity: 4 }]
+pub fn main() fails { hemoflux.TopologyError, hemoflux.ConfigError, std.sys.IoError } {
+    provide { std.tasks.PoolTasks, std.sys.SystemStdio, hemoflux.Noop } {
+        let placed = hemoflux.EventKey { name: "orders.placed", version: 1 }
+        let groups: Vec<Vec<hemoflux.Subscription>> = [
+            [hemoflux.Subscription { id: "price", key: placed.clone(), concurrency: 2, capacity: 4 }],
+            [hemoflux.Subscription { id: "audit", key: hemoflux.EventKey { name: "invoices.issued", version: 1 }, capacity: 4 }]
         ]
-        kinetiq.validate_topology(groups)?
-        let orders = kinetiq.open<Order>(groups[0], kinetiq.Limits { pending: 4 })?
-        defer kinetiq.release(move orders)
-        let invoices = kinetiq.open<Invoice>(groups[1], kinetiq.Limits { pending: 4 })?
-        defer kinetiq.release(move invoices)
+        hemoflux.validate_topology(groups)?
+        let orders = hemoflux.open<Order>(groups[0], hemoflux.Limits { pending: 4 })?
+        defer hemoflux.release(move orders)
+        let invoices = hemoflux.open<Invoice>(groups[1], hemoflux.Limits { pending: 4 })?
+        defer hemoflux.release(move invoices)
         assert invoices.start() == .Started && orders.start() == .Started
         let total = std.sync.Atomic.new<u64>(0)
         scope {
             let downstream = fork {
-                kinetiq.serve(invoices) { event, _id, _attempt =>
+                hemoflux.serve(invoices) { event, _id, _attempt =>
                     assert event.causation_id.is_some()
                     let _ = total.fetch_add(event.payload.total_cents, .Relaxed)
-                    kinetiq.Outcome.Success
+                    hemoflux.Outcome.Success
                 }
             }
             let upstream = fork {
-                kinetiq.serve(orders) { event, _id, _attempt => invoice(event, invoices) }
+                hemoflux.serve(orders) { event, _id, _attempt => invoice(event, invoices) }
             }
             for units in 1..=4 {
-                let receipt = orders.try_publish(kinetiq.Envelope {
+                let receipt = orders.try_publish(hemoflux.Envelope {
                     event_id: "order-$units", key: placed.clone(), timestamp_ms: 1700000000000,
                     payload: Order { units, cents_each: 250 }
                 })

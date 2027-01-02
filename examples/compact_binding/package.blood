@@ -2,5 +2,5 @@ Package {
     name: "compact_binding"
     entry: "compact_binding.main"
     caps: [.Stdio, .Scheduler, .Clock]
-    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
+    deps: [Dep { name: "hemoflux", caps: [.Clock, .Scheduler] }]
 }

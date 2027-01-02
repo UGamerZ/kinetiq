@@ -37,10 +37,10 @@ Expect five native language tests, one VM simulation and one native package test
 | Fixture | Expected diagnostic |
 |---|---|
 | `payload` | `type_mismatch` or `argument_type` for a different payload type |
-| `portable` | `trait_impl` because `kinetiq.open<view str>` requires a `Portable` payload |
+| `portable` | `trait_impl` because `hemoflux.open<view str>` requires a `Portable` payload |
 | `leak` | `linear_not_consumed` for an unreleased engine |
-| `after_release` | `use_after_move` for calling `app.start()` after `kinetiq.release(move app)` |
+| `after_release` | `use_after_move` for calling `app.start()` after `hemoflux.release(move app)` |
 | `provider` | `service_wiring` for a worker service that lacks `Shareable` |
 | `handler_result` | `type_mismatch` for a `serve` handler returning `Status.Accepted` instead of an `Outcome` |
-| `binding_payload` | `type_mismatch` for publishing a `str` when the `kinetiq.binding.on` handler takes `Envelope<u64>` |
-| `binding_engine` | `sealed_field_read` for trying to stop the private engine through `kinetiq.binding.Publisher` |
+| `binding_payload` | `type_mismatch` for publishing a `str` when the `hemoflux.binding.on` handler takes `Envelope<u64>` |
+| `binding_engine` | `sealed_field_read` for trying to stop the private engine through `hemoflux.binding.Publisher` |

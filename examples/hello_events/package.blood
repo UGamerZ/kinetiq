@@ -2,5 +2,5 @@ Package {
     name: "hello_events"
     entry: "hello_events.main"
     caps: [.Stdio, .Scheduler, .Clock]
-    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
+    deps: [Dep { name: "hemoflux", caps: [.Clock, .Scheduler] }]
 }

@@ -1,10 +1,10 @@
-# Kinetiq performance
+# Hemoflux performance
 
 Use these numbers to compare queue behavior on one host. Handler I/O, payload ownership and backpressure can change both throughput and tail latency. The [examples](../README.md#run-the-examples) work without running benchmarks.
 
 ## Release candidate summary
 
-[Core at 13021e8](https://github.com/UGamerZ/kinetiq/commit/13021e8c532293b0b7b8598706539fd6c3c6ee20) ran on a Linux x86-64 Xeon Platinum 8573C host with Blood 0.0.30, Clang 19.1.7 and optimization level 3. One producer and one consumer shared two CPUs. Queue capacity was 64 with a pending limit of 65. The table shows medians of six 20-second measurements after a 5-second warm-up per process. Latency starts at the first offer and includes backpressure.
+[Core at 13021e8](https://github.com/UGamerZ/hemoflux/commit/13021e8c532293b0b7b8598706539fd6c3c6ee20) ran on a Linux x86-64 Xeon Platinum 8573C host with Blood 0.0.30, Clang 19.1.7 and optimization level 3. One producer and one consumer shared two CPUs. Queue capacity was 64 with a pending limit of 65. The table shows medians of six 20-second measurements after a 5-second warm-up per process. Latency starts at the first offer and includes backpressure.
 
 | Payload | Raw Channel deliveries/s | Core deliveries/s | Core/raw | Core end-to-end p99 |
 |---|---:|---:|---:|---:|
@@ -16,7 +16,7 @@ Both implementations copied each payload once. Core can [defer releasing copies]
 
 The separate [RabbitMQ](rabbitmq.md) loopback test measured 158.9 sequential deliveries/s across five clients with 100 measured exchanges each. Each exchange included a publisher confirm and a manual consumer ACK.
 
-The [archived measurements](https://github.com/UGamerZ/kinetiq/tree/ae1c413daa2629ec9efa08f4f8ead92ea4f5c387/benchmarks/results/review) include historical comparison builds. For an audit of those files use the verifier from that revision. The current suite measures only the current source and the standard Channel.
+The [archived measurements](https://github.com/UGamerZ/hemoflux/tree/ae1c413daa2629ec9efa08f4f8ead92ea4f5c387/benchmarks/results/review) include historical comparison builds. For an audit of those files use the verifier from that revision. The current suite measures only the current source and the standard Channel.
 
 ## Run the benchmarks
 
@@ -31,7 +31,7 @@ For the full comparison, use Linux, local Docker and two logical CPUs available 
 
 ```sh
 out=measurements/local
-KINETIQ_CPUS=3,4 scripts/serial.sh "$out"
+HEMOFLUX_CPUS=3,4 scripts/serial.sh "$out"
 ```
 
 - **Sustained** rotates raw Channel, Core with ordinary receipts and Core with a reusable result vector. Each of three sizes runs six trials per mode. Timing includes the final drain.

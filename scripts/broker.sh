@@ -96,7 +96,7 @@ print(*(sock.getsockname()[1] for sock in ports))
 PY
     )
     address="127.0.0.1:$port"
-    node="kinetiq_$$@localhost"
+    node="hemoflux_$$@localhost"
     printf 'listeners.tcp.1 = %s\ndistribution.listener.interface = 127.0.0.1\n' "$address" >rabbitmq.conf
     echo '[].' >enabled_plugins
     broker_env=(env -i PATH="$PATH" HOME="$stage" LANG=C.UTF-8
@@ -139,7 +139,7 @@ PY
 else
     docker_local info --format 'Docker {{.ServerVersion}}'
     image=rabbitmq:4.4.2@sha256:af3a0072cf55bac9745554d5655efd2fe88ee796757977040f09b85f5f2bbf62
-    container=$(docker_local run -d --rm --hostname kinetiq-test -p 127.0.0.1::5672 "$image")
+    container=$(docker_local run -d --rm --hostname hemoflux-test -p 127.0.0.1::5672 "$image")
     address=$(docker_local port "$container" 5672/tcp)
     [[ "$address" =~ ^127\.0\.0\.1:[0-9]+$ ]]
     for ((i=0; i<60; i++)); do
@@ -149,7 +149,7 @@ else
     done
     broker_command rabbitmq-diagnostics -q check_port_listener 5672
 fi
-export KINETIQ_AMQP_URL="amqp://$address"
+export HEMOFLUX_AMQP_URL="amqp://$address"
 
 if [[ $mode == --bench ]]; then
     python3 "$root/scripts/broker-measure.py"
@@ -161,8 +161,8 @@ if [[ ! $size =~ ^\{ok,([0-9]+)\}$ ]]; then
     echo "Unexpected RabbitMQ max_message_size: $size" >&2
     exit 1
 fi
-export KINETIQ_BROKER_MAX_BYTES=${BASH_REMATCH[1]}
-echo "Broker max_message_size=$KINETIQ_BROKER_MAX_BYTES"
+export HEMOFLUX_BROKER_MAX_BYTES=${BASH_REMATCH[1]}
+echo "Broker max_message_size=$HEMOFLUX_BROKER_MAX_BYTES"
 python3 "$root/scripts/blood_suite.py" --count 47 --timeout 60 native pkg/rabbitmq
 
 # Check the actual queue type and durability on this broker. The healthy retry
@@ -172,11 +172,11 @@ check_dead_letters() {
         name type durable messages_ready messages_unacknowledged arguments |
         awk '
             BEGIN {
-                ready["kinetiq.q.retry"] = ready["kinetiq.q.audit_dlx"] = 0
-                ready["kinetiq.dead.retry"] = 2
-                ready["kinetiq.dead.audit_dlx"] = 0
-                ready["kinetiq.q.unicode"] = 0
-                ready["kinetiq.dead.unicode"] = 2
+                ready["hemoflux.q.retry"] = ready["hemoflux.q.audit_dlx"] = 0
+                ready["hemoflux.dead.retry"] = 2
+                ready["hemoflux.dead.audit_dlx"] = 0
+                ready["hemoflux.q.unicode"] = 0
+                ready["hemoflux.dead.unicode"] = 2
             }
             $1 in ready {
                 print
@@ -232,7 +232,7 @@ grep -q 'redelivered=true Disposition.Acked' redelivery
 
 ./demo publish order-reconnect
 start_waiting reconnect 'handling order-reconnect'
-broker_command rabbitmqctl -q close_all_connections 'Kinetiq recovery test'
+broker_command rabbitmqctl -q close_all_connections 'Hemoflux recovery test'
 finish_child reconnect
 grep -q 'generation=2 redelivered=true Disposition.Acked' reconnect.log
 [[ $(grep -c 'handling order-reconnect' reconnect.log) == 2 ]]
@@ -252,6 +252,6 @@ grep -q 'Confirmation.Unknown' timeout.log
 ./demo consume | tee uncertain
 grep -q 'handling order-uncertain for billing, attempt 1' uncertain
 broker_command rabbitmqctl -q --no-table-headers list_queues name messages_ready messages_unacknowledged \
-    | awk '$1 == "kinetiq.q.billing" && $2 == "0" && $3 == "0" { ok = 1 } END { exit !ok }'
+    | awk '$1 == "hemoflux.q.billing" && $2 == "0" && $3 == "0" { ok = 1 } END { exit !ok }'
 check_dead_letters
 echo 'RabbitMQ integration and process checks passed'

@@ -1,12 +1,12 @@
 namespace benchmarks
 
-priv fn serve(c: Config, obs: Observations, e: kinetiq.Engine<Sample>) needs { std.tasks.Tasks, kinetiq.Hooks } {
-    let report = kinetiq.serve(e) { event, id, attempt =>
+priv fn serve(c: Config, obs: Observations, e: hemoflux.Engine<Sample>) needs { std.tasks.Tasks, hemoflux.Hooks } {
+    let report = hemoflux.serve(e) { event, id, attempt =>
         let route = id.byte(1).to_u64() - 48
         if handle(c, obs, event, route, attempt) {
-            kinetiq.Outcome.Success
+            hemoflux.Outcome.Success
         } else {
-            kinetiq.Outcome.Retryable("injected")
+            hemoflux.Outcome.Retryable("injected")
         }
     }
     assert report.completed == capacity(c) * c.routes
@@ -17,19 +17,19 @@ priv fn serve(c: Config, obs: Observations, e: kinetiq.Engine<Sample>) needs { s
     assert report.attempts == report.completed + report.retries
 }
 
-priv fn local(c: Config, obs: Observations) -> Record needs { std.tasks.Tasks, std.sys.Clock, kinetiq.Hooks } fails { kinetiq.ConfigError } {
-    let configs = Vec.new<kinetiq.Subscription>()
+priv fn local(c: Config, obs: Observations) -> Record needs { std.tasks.Tasks, std.sys.Clock, hemoflux.Hooks } fails { hemoflux.ConfigError } {
+    let configs = Vec.new<hemoflux.Subscription>()
     for route in 0..c.routes {
-        configs.push(kinetiq.Subscription {
+        configs.push(hemoflux.Subscription {
             id: "q$route"
-            key: kinetiq.EventKey { name: "bench.input", version: 1 }
+            key: hemoflux.EventKey { name: "bench.input", version: 1 }
             capacity: capacity(c)
             concurrency: c.workers
-            retry: kinetiq.RetryPolicy { initial_ms: 0 }
+            retry: hemoflux.RetryPolicy { initial_ms: 0 }
         })
     }
-    let e = kinetiq.open<Sample>(configs, kinetiq.Limits { pending: capacity(c) * c.routes })?
-    defer kinetiq.release(move e)
+    let e = hemoflux.open<Sample>(configs, hemoflux.Limits { pending: capacity(c) * c.routes })?
+    defer hemoflux.release(move e)
     assert e.start() == .Started
     scope {
         let task = fork { if !c.saturation { serve(c, obs, e) } }

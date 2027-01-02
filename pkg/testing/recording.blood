@@ -1,9 +1,9 @@
-namespace kinetiq_testing
+namespace hemoflux_testing
 
 /// Test-only history. Provision per test, never on a production event stream.
 pub struct History {
-    pub events: Vec<kinetiq.Notice> = []
-    pub failures: Vec<kinetiq.Failure> = []
+    pub events: Vec<hemoflux.Notice> = []
+    pub failures: Vec<hemoflux.Failure> = []
     pub next_id: u64 = 1
 }
 
@@ -11,7 +11,7 @@ pub shareable service Tape {
     fn read() -> History
 }
 
-pub layer Recording: kinetiq.Hooks, Tape, kinetiq.IdSource {
+pub layer Recording: hemoflux.Hooks, Tape, hemoflux.IdSource {
     let log: std.sync.Shared<std.sync.Mutex<History>> = std.sync.Shared.new_mutex(History {})
     fn read() -> History {
         std.sync.Shared.with_mutex(log) { mut h => h.clone() }
@@ -23,22 +23,22 @@ pub layer Recording: kinetiq.Hooks, Tape, kinetiq.IdSource {
             "event-$id"
         }
     }
-    fn observe(event: kinetiq.Notice) -> bool {
+    fn observe(event: hemoflux.Notice) -> bool {
         std.sync.Shared.with_mutex(log) { mut h => h.events.push(event.clone()) }
         true
     }
-    fn record(failure: kinetiq.Failure) -> bool {
+    fn record(failure: hemoflux.Failure) -> bool {
         std.sync.Shared.with_mutex(log) { mut h => h.failures.push(failure.clone()) }
         true
     }
 }
 
-pub layer Broken: kinetiq.Hooks {
-    fn observe(event: kinetiq.Notice) -> bool { false }
-    fn record(failure: kinetiq.Failure) -> bool { false }
+pub layer Broken: hemoflux.Hooks {
+    fn observe(event: hemoflux.Notice) -> bool { false }
+    fn record(failure: hemoflux.Failure) -> bool { false }
 }
 
-pub fn check_terminal(report: kinetiq.ShutdownReport) {
+pub fn check_terminal(report: hemoflux.ShutdownReport) {
     assert report.phase == .Stopped
     assert report.not_drained == 0
     assert report.accepted == report.completed + report.failed + report.cancelled

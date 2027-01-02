@@ -1,6 +1,12 @@
-# Kinetiq 0.1.0 release candidate
+# Hemoflux 0.1.0 release candidate
 
 This preview targets [Blood 0.0.30](packaging.md). Use a [pinned Git revision](../README.md#install-core-from-git) and keep the lockfile. The release tag and final license approval are pending.
+
+## Upgrading an earlier preview
+
+The package and namespace are now `hemoflux`. Update the dependency name and Git URL in `package.blood` to match the [Core manifest](../README.md#install-core-from-git). Update references in your code, including any optional `hemoflux_testing`, `hemoflux_diagnostics` and `hemoflux_rabbitmq` packages. Select a revision with the new names, run `blood pkg lock`, then `blood --frozen check`. Commit the updated lockfile with your application.
+
+If you use RabbitMQ, [move the subscriptions](rabbitmq.md#upgrading-existing-queues) before resuming publication. The message format is unchanged.
 
 ## Before adopting
 

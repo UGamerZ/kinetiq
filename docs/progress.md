@@ -2,7 +2,9 @@
 
 ```json
 {
-  "candidate": "Kinetiq 0.1.0 RC",
+  "candidate": "Hemoflux 0.1.0 RC",
+  "package": "github:UGamerZ/hemoflux (pkg/core)",
+  "rabbitmq": "hemoflux.e.*, hemoflux.q.*, hemoflux.dead.* with wire version 1",
   "branch": "dev",
   "toolchain": "Blood 0.0.30",
   "completed": ["M0–M6", "Gates A–D"],

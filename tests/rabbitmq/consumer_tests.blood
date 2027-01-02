@@ -1,4 +1,4 @@
-namespace kinetiq_rabbitmq
+namespace hemoflux_rabbitmq
 
 priv fn sample_delivery(s: Subscription) -> amqp.Delivery fails { Invalid } {
     let event = sample(s, 42)
@@ -24,7 +24,7 @@ test "delivery validation rejects each incorrect AMQP field independently" {
     for bad in [
         amqp.Delivery { delivery_tag: 0, ..good.clone() },
         amqp.Delivery { consumer_tag: "", ..good.clone() },
-        amqp.Delivery { exchange: "kinetiq.e.tests.metadata.v2", ..good.clone() },
+        amqp.Delivery { exchange: "hemoflux.e.tests.metadata.v2", ..good.clone() },
         amqp.Delivery { routing_key: "tests.other", ..good.clone() },
     ] {
         assert (try checked<u64>(s.route, bad)) is .Err(.Metadata)

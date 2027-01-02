@@ -1,4 +1,4 @@
-namespace kinetiq_rabbitmq
+namespace hemoflux_rabbitmq
 
 /// The payload's own schema should also refuse unknown fields.
 @derive(std.Json)
@@ -17,7 +17,7 @@ priv struct Wire<T> {
 @derive(Copy, Eq, Show)
 pub enum Invalid { Size, Json, Schema, Metadata }
 
-pub fn encode<T: std.Json + std.Clone>(route: Route, e: kinetiq.Envelope<T>) -> str fails { Invalid } {
+pub fn encode<T: std.Json + std.Clone>(route: Route, e: hemoflux.Envelope<T>) -> str fails { Invalid } {
     if !route.valid() || e.key.name != route.key.name || e.key.version != route.key.version { fail .Schema }
     if e.event_id.is_empty() || e.event_id.len() > 255 { fail .Metadata }
     let body = std.json.encode(Wire {
@@ -32,7 +32,7 @@ pub fn encode<T: std.Json + std.Clone>(route: Route, e: kinetiq.Envelope<T>) -> 
     body
 }
 
-pub fn decode<T: std.Json>(route: Route, body: [u8]) -> kinetiq.Envelope<T> fails { Invalid } {
+pub fn decode<T: std.Json>(route: Route, body: [u8]) -> hemoflux.Envelope<T> fails { Invalid } {
     if !route.valid() { fail .Schema }
     if body.len() > route.max_bytes { fail .Size }
     // The default JSON reader replaces lone surrogates with U+FFFD.
@@ -42,7 +42,7 @@ pub fn decode<T: std.Json>(route: Route, body: [u8]) -> kinetiq.Envelope<T> fail
     if !parser.at_end() { fail .Json }
     if w.wire_version != 1 || w.event_key != route.key.name || w.schema_version != route.key.version { fail .Schema }
     if w.event_id.is_empty() || w.event_id.len() > 255 { fail .Metadata }
-    kinetiq.Envelope {
+    hemoflux.Envelope {
         event_id: move w.event_id, key: route.key.clone(), timestamp_ms: w.timestamp_ms,
         correlation_id: move w.correlation_id, causation_id: move w.causation_id, payload: move w.payload,
     }

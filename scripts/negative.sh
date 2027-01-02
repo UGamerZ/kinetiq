@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bad"
 cp -R pkg/core "$tmp/core"
 echo 'Workspace { members: ["core", "bad"], toolchain: "0.0.30" }' > "$tmp/workspace.blood"
-echo 'Package { name: "negative", caps: [.Scheduler, .Clock], deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }] }' > "$tmp/bad/package.blood"
+echo 'Package { name: "negative", caps: [.Scheduler, .Clock], deps: [Dep { name: "hemoflux", caps: [.Clock, .Scheduler] }] }' > "$tmp/bad/package.blood"
 reject() {
     cp "tests/negative/$1.blood.in" "$tmp/bad/fixture.blood"
     if (cd "$tmp" && blood check) >"$tmp/output" 2>&1; then

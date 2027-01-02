@@ -1,11 +1,11 @@
-namespace kinetiq_core_tests
+namespace hemoflux_core_tests
 
-priv fn schema(name: str, version: u64) -> kinetiq.EventKey {
-    kinetiq.EventKey { name: name.clone(), version }
+priv fn schema(name: str, version: u64) -> hemoflux.EventKey {
+    hemoflux.EventKey { name: name.clone(), version }
 }
 
-priv fn route(id: str) -> kinetiq.Subscription {
-    kinetiq.Subscription { id: id.clone(), key: schema("invoices.sent", 2) }
+priv fn route(id: str) -> hemoflux.Subscription {
+    hemoflux.Subscription { id: id.clone(), key: schema("invoices.sent", 2) }
 }
 
 @tag("pure")
@@ -14,8 +14,8 @@ test "event key accepts exactly the documented ASCII alphabet on either side" {
     for byte in 0..128 {
         let ch = Vec.filled<u8>(1, byte.to_u8()).to_str()?
         let allowed = alphabet.contains(ch)
-        assert kinetiq.valid_key(schema("${ch}.x", 1)) == allowed
-        assert kinetiq.valid_key(schema("x.${ch}", std.u64.MAX)) == allowed
+        assert hemoflux.valid_key(schema("${ch}.x", 1)) == allowed
+        assert hemoflux.valid_key(schema("x.${ch}", std.u64.MAX)) == allowed
     }
 }
 
@@ -25,18 +25,18 @@ test "registration rejects empty segments, extra segments and non-ASCII lookalik
     for name in ["", ".", ".x", "x.", "x", "x.y.z", "invοices.sent", "x.é", "x．y", "x.y\n"] {
         let row = route("archive")
         row.key = schema(name, 1)
-        assert !kinetiq.valid_key(row.key)
-        assert (try kinetiq.validate([row], kinetiq.Limits {})) is .Err(.InvalidKey)
+        assert !hemoflux.valid_key(row.key)
+        assert (try hemoflux.validate([row], hemoflux.Limits {})) is .Err(.InvalidKey)
     }
     for id in ["", " ", "\r\n\t"] {
-        assert (try kinetiq.validate([route(id)], kinetiq.Limits {})) is .Err(.InvalidKey)
+        assert (try hemoflux.validate([route(id)], hemoflux.Limits {})) is .Err(.InvalidKey)
     }
 }
 
 @tag("pure")
 test "default configuration has finite queue pending attempt and drain limits" {
     let row = route("archive")
-    let limits = kinetiq.Limits {}
+    let limits = hemoflux.Limits {}
     assert row.capacity == 64 && row.concurrency == 1 && row.timeout_ms == 0
     assert row.retry.max_attempts == 3 && row.retry.initial_ms == 100 && row.retry.max_ms == 5000
     assert limits.pending == 4096 && limits.shutdown_ms == 10000
@@ -46,29 +46,29 @@ test "default configuration has finite queue pending attempt and drain limits" {
 test "validation accepts both inclusive ends of the configuration ranges" {
     let row = route("archive")
     row.capacity = 1
-    row.retry = kinetiq.RetryPolicy { max_attempts: 1, initial_ms: 0, max_ms: 0 }
-    let limits = kinetiq.Limits { pending: 1, shutdown_ms: 0 }
-    assert kinetiq.validate([row.clone()], limits)? == 1
+    row.retry = hemoflux.RetryPolicy { max_attempts: 1, initial_ms: 0, max_ms: 0 }
+    let limits = hemoflux.Limits { pending: 1, shutdown_ms: 0 }
+    assert hemoflux.validate([row.clone()], limits)? == 1
     row.capacity = 65536
     row.concurrency = 64
     row.timeout_ms = 86400000
-    row.retry = kinetiq.RetryPolicy { max_attempts: 10, initial_ms: 86400000, max_ms: 86400000 }
-    assert (try kinetiq.validate([row], kinetiq.Limits { pending: std.u64.MAX, shutdown_ms: 86400000 })) is .Ok(64)
+    row.retry = hemoflux.RetryPolicy { max_attempts: 10, initial_ms: 86400000, max_ms: 86400000 }
+    assert (try hemoflux.validate([row], hemoflux.Limits { pending: std.u64.MAX, shutdown_ms: 86400000 })) is .Ok(64)
 }
 
 @tag("pure")
 test "worker budget sums uneven routes independently of the pending budget" {
-    let limits = kinetiq.Limits { pending: 1 }
-    let rows: Vec<kinetiq.Subscription> = [route("a"), route("b"), route("c"), route("d")]
+    let limits = hemoflux.Limits { pending: 1 }
+    let rows: Vec<hemoflux.Subscription> = [route("a"), route("b"), route("c"), route("d")]
     rows[0].concurrency = 7
     rows[1].concurrency = 39
     rows[2].concurrency = 16
     rows[3].concurrency = 2
-    assert kinetiq.validate(rows, limits)? == 64
+    assert hemoflux.validate(rows, limits)? == 64
     rows[1].concurrency += 1
-    assert (try kinetiq.validate(rows, limits)) is .Err(.WorkerBudget)
+    assert (try hemoflux.validate(rows, limits)) is .Err(.WorkerBudget)
     rows[1].concurrency = 0
-    assert (try kinetiq.validate(rows, limits)) is .Err(.InvalidLimit)
+    assert (try hemoflux.validate(rows, limits)) is .Err(.InvalidLimit)
 }
 
 @tag("pure")
@@ -76,11 +76,11 @@ test "validation checks the last capacity and concurrency before allocating queu
     for size in [65537u64, std.u64.MAX] {
         let bad = route("audit")
         bad.capacity = size
-        let rows: Vec<kinetiq.Subscription> = [route("archive"), bad]
-        assert (try kinetiq.validate(rows, kinetiq.Limits {})) is .Err(.InvalidLimit)
+        let rows: Vec<hemoflux.Subscription> = [route("archive"), bad]
+        assert (try hemoflux.validate(rows, hemoflux.Limits {})) is .Err(.InvalidLimit)
         rows[1].capacity = 1
         rows[1].concurrency = size
-        assert (try kinetiq.validate(rows, kinetiq.Limits {})) is .Err(.InvalidLimit)
+        assert (try hemoflux.validate(rows, hemoflux.Limits {})) is .Err(.InvalidLimit)
     }
 }
 
@@ -90,11 +90,11 @@ test "open rejects an excessive final capacity without constructing an engine" {
     for size in [65537u64, std.u64.MAX] {
         let bad = route("audit")
         bad.capacity = size
-        let rows: Vec<kinetiq.Subscription> = [route("archive"), bad]
-        match move (try kinetiq.open<u64>(rows, kinetiq.Limits {})) {
+        let rows: Vec<hemoflux.Subscription> = [route("archive"), bad]
+        match move (try hemoflux.open<u64>(rows, hemoflux.Limits {})) {
             .Err(error) => { assert error == .InvalidLimit },
             .Ok(engine) => {
-                kinetiq.release(move engine)
+                hemoflux.release(move engine)
                 assert false
             }
         }
@@ -105,13 +105,13 @@ test "open rejects an excessive final capacity without constructing an engine" {
 test "durations above one day distinguish invalid drain limits from route policy" {
     for invalid in [86400001u64, std.u64.MAX] {
         let row = route("archive")
-        let limits = kinetiq.Limits { shutdown_ms: invalid }
-        assert (try kinetiq.validate([row.clone()], limits)) is .Err(.InvalidLimit)
+        let limits = hemoflux.Limits { shutdown_ms: invalid }
+        assert (try hemoflux.validate([row.clone()], limits)) is .Err(.InvalidLimit)
         row.timeout_ms = invalid
-        assert (try kinetiq.validate([row.clone()], kinetiq.Limits {})) is .Err(.InvalidPolicy)
+        assert (try hemoflux.validate([row.clone()], hemoflux.Limits {})) is .Err(.InvalidPolicy)
         row.timeout_ms = 0
         row.retry.max_ms = invalid
-        assert (try kinetiq.validate([row], kinetiq.Limits {})) is .Err(.InvalidPolicy)
+        assert (try hemoflux.validate([row], hemoflux.Limits {})) is .Err(.InvalidPolicy)
     }
 }
 
@@ -119,8 +119,8 @@ test "durations above one day distinguish invalid drain limits from route policy
 test "inverted backoff bounds fail validation even with retries disabled" {
     for initial in [1u64, 5000u64, 86400000u64] {
         let row = route("archive")
-        row.retry = kinetiq.RetryPolicy { max_attempts: 1, initial_ms: initial, max_ms: initial - 1 }
-        assert (try kinetiq.validate([row], kinetiq.Limits {})) is .Err(.InvalidPolicy)
+        row.retry = hemoflux.RetryPolicy { max_attempts: 1, initial_ms: initial, max_ms: initial - 1 }
+        assert (try hemoflux.validate([row], hemoflux.Limits {})) is .Err(.InvalidPolicy)
     }
 }
 
@@ -129,10 +129,10 @@ test "backoff matches the closed form across even, odd and zero ceilings" {
     let factors = [1u64, 2u64, 4u64, 8u64, 16u64, 32u64, 64u64, 128u64, 256u64]
     for ceiling in [0u64, 1u64, 2u64, 7u64, 8u64, 17u64, 31u64, 32u64, 33u64] {
         for initial in 0..=ceiling {
-            let policy = kinetiq.RetryPolicy { initial_ms: initial, max_ms: ceiling, max_attempts: 10 }
+            let policy = hemoflux.RetryPolicy { initial_ms: initial, max_ms: ceiling, max_attempts: 10 }
             for i in 0..factors.len() {
                 let expected = std.num.min(initial * factors[i], ceiling)
-                assert kinetiq.backoff_ms(policy, i + 1) == expected
+                assert hemoflux.backoff_ms(policy, i + 1) == expected
             }
         }
     }
@@ -141,38 +141,38 @@ test "backoff matches the closed form across even, odd and zero ceilings" {
 @tag("pure")
 test "backoff distinguishes exact half from overflow and handles huge attempt indices" {
     let ceiling = std.u64.MAX
-    let policy = kinetiq.RetryPolicy { initial_ms: ceiling / 2, max_ms: ceiling }
-    assert kinetiq.backoff_ms(policy, 2) == ceiling - 1
-    assert kinetiq.backoff_ms(policy, 3) == ceiling
+    let policy = hemoflux.RetryPolicy { initial_ms: ceiling / 2, max_ms: ceiling }
+    assert hemoflux.backoff_ms(policy, 2) == ceiling - 1
+    assert hemoflux.backoff_ms(policy, 3) == ceiling
     policy.initial_ms = 1
-    assert kinetiq.backoff_ms(policy, 64) == ceiling / 2 + 1
-    assert kinetiq.backoff_ms(policy, ceiling) == ceiling
+    assert hemoflux.backoff_ms(policy, 64) == ceiling / 2 + 1
+    assert hemoflux.backoff_ms(policy, ceiling) == ceiling
     policy.initial_ms = 0
-    assert kinetiq.backoff_ms(policy, ceiling) == 0
+    assert hemoflux.backoff_ms(policy, ceiling) == 0
 }
 
 @tag("pure")
 test "settlement requires the original generation for every outcome and redelivery state" {
-    let cases: Vec<(kinetiq.Outcome, kinetiq.Settlement)> = [
+    let cases: Vec<(hemoflux.Outcome, hemoflux.Settlement)> = [
         (.Success, .Ack), (.Permanent("bad"), .Reject),
         (.Retryable("exhausted"), .Reject), (.Cancelled, .LeaveUnacked)
     ]
     for redelivered in [false, true] {
         for generation in [1u64, std.u64.MAX] {
-            let proof = kinetiq.Evidence { generation, tag: 42, redelivered }
+            let proof = hemoflux.Evidence { generation, tag: 42, redelivered }
             for (outcome, expected) in cases {
-                assert kinetiq.settlement(proof, generation, outcome)? == expected
+                assert hemoflux.settlement(proof, generation, outcome)? == expected
                 for wrong in [generation - 1, proof.tag] {
-                    assert (try kinetiq.settlement(proof, wrong, outcome)) is .Err(.StaleGeneration)
+                    assert (try hemoflux.settlement(proof, wrong, outcome)) is .Err(.StaleGeneration)
                 }
             }
         }
     }
 }
 
-priv fn invoice() -> kinetiq.Delivery<str> {
-    kinetiq.Delivery {
-        envelope: kinetiq.Envelope {
+priv fn invoice() -> hemoflux.Delivery<str> {
+    hemoflux.Delivery {
+        envelope: hemoflux.Envelope {
             event_id: "invoice-event-1234567890", key: schema("invoices.sent", 2),
             timestamp_ms: 1735689600123, correlation_id: .Some("batch-42"),
             causation_id: .Some("order-17"), payload: "paid in full"
@@ -194,7 +194,7 @@ test "T10 malformed metadata takes precedence over unsupported schema without in
             if fault == "subscription" { msg.subscription_id = "\t\n" }
             if fault == "identity" { msg.envelope.event_id = "" }
             if fault == "attempt" { msg.attempt = 0 }
-            let result = try kinetiq.dispatch(msg, expected) { _, _, _ =>
+            let result = try hemoflux.dispatch(msg, expected) { _, _, _ =>
                 calls += 1
                 .Success
             }
@@ -212,15 +212,15 @@ test "dispatch preserves envelope links and owned failure reasons across attempt
     let calls: u64 = 0
     for n in 1..=3 {
         msg.attempt = n
-        let result = kinetiq.dispatch(msg, expected) { event, id, attempt =>
+        let result = hemoflux.dispatch(msg, expected) { event, id, attempt =>
             calls += 1
             assert event.key == expected && event.event_id == "invoice-event-1234567890"
             assert event.timestamp_ms == 1735689600123 && event.payload == "paid in full"
             assert event.correlation_id is .Some("batch-42") && event.causation_id is .Some("order-17")
             assert id == "archive" && attempt == n
-            if attempt == 1 { kinetiq.Outcome.Retryable(event.event_id.clone()) }
-            else if attempt == 2 { kinetiq.Outcome.Permanent(event.payload.clone()) }
-            else { kinetiq.Outcome.Cancelled }
+            if attempt == 1 { hemoflux.Outcome.Retryable(event.event_id.clone()) }
+            else if attempt == 2 { hemoflux.Outcome.Permanent(event.payload.clone()) }
+            else { hemoflux.Outcome.Cancelled }
         }?
         if n == 1 { assert result is .Retryable("invoice-event-1234567890") }
         if n == 2 { assert result is .Permanent("paid in full") }
@@ -230,7 +230,7 @@ test "dispatch preserves envelope links and owned failure reasons across attempt
 }
 
 // Keep monotonic time distinct so reading now() in place of wall() would fail.
-priv layer FixedOrigin(wall_ns: i64, id: str): std.sys.Clock, kinetiq.IdSource {
+priv layer FixedOrigin(wall_ns: i64, id: str): std.sys.Clock, hemoflux.IdSource {
     fn next() -> str { id.clone() }
     fn now() -> u64 { 8000000 }
     fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: wall_ns } }
@@ -244,7 +244,7 @@ test "stamping truncates wall time to whole milliseconds and uses the supplied I
     let key = schema("invoices.sent", 2)
     for (ns, ms) in [(1999999i64, 1u64), (2000000i64, 2u64), (std.i64.MAX, 9223372036854u64)] {
         provide { FixedOrigin(ns, "event-$ns") } {
-            let event = kinetiq.stamp(key, "paid")
+            let event = hemoflux.stamp(key, "paid")
             assert event.timestamp_ms == ms && event.event_id == "event-$ns"
             assert event.key == key && event.payload == "paid"
             assert event.correlation_id.is_none() && event.causation_id.is_none()
@@ -257,7 +257,7 @@ test "stamping clamps pre-epoch clock readings without unsigned wraparound" {
     for (ns, ms) in [(std.i64.MIN, 0u64), (-1000000i64, 0u64), (-1i64, 0u64),
                      (0i64, 0u64), (999999i64, 0u64), (1000000i64, 1u64)] {
         provide { FixedOrigin(ns, "event") } {
-            let event = kinetiq.stamp(key(), 0u64)
+            let event = hemoflux.stamp(key(), 0u64)
             assert event.timestamp_ms == ms
         }
     }

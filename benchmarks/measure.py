@@ -140,7 +140,7 @@ def main():
     if output:
         output.mkdir(parents=True, exist_ok=False)
     else:
-        output = Path(tempfile.mkdtemp(prefix="kinetiq-bench-"))
+        output = Path(tempfile.mkdtemp(prefix="hemoflux-bench-"))
     repeats = 1 if args.smoke else 15
     print(f"Saving measurements under {output}", flush=True)
     info = metadata(repeats)

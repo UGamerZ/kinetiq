@@ -3,7 +3,7 @@ Package {
     entry: "telemetry_pipeline.main"
     caps: [.Stdio, .Scheduler, .Clock]
     deps: [
-        Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }
-        Dep { name: "kinetiq_diagnostics", caps: [.Clock, .Scheduler] }
+        Dep { name: "hemoflux", caps: [.Clock, .Scheduler] }
+        Dep { name: "hemoflux_diagnostics", caps: [.Clock, .Scheduler] }
     ]
 }

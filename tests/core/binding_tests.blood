@@ -1,47 +1,47 @@
-namespace kinetiq_core_tests
+namespace hemoflux_core_tests
 
 @tag("pure")
-test "kinetiq.binding.on defaults match a single Core subscription" {
-    let options = kinetiq.binding.Options {}
-    let row = kinetiq.Subscription { id: "sales.order", key: key() }
+test "hemoflux.binding.on defaults match a single Core subscription" {
+    let options = hemoflux.binding.Options {}
+    let row = hemoflux.Subscription { id: "sales.order", key: key() }
     assert options.version == row.key.version
     assert options.capacity == row.capacity && options.concurrency == row.concurrency
     assert options.timeout_ms == row.timeout_ms && options.retries + 1 == row.retry.max_attempts
 }
 
 @tag("native_unit")
-test "kinetiq.binding.on rejects invalid options before calling the producer" {
-    provide { std.tasks.PoolTasks, kinetiq.Noop } {
+test "hemoflux.binding.on rejects invalid options before calling the producer" {
+    provide { std.tasks.PoolTasks, hemoflux.Noop } {
         let calls = std.sync.Atomic.new<u64>(0)
         for (name, options, error) in [
-            ("sales", kinetiq.binding.Options {}, kinetiq.ConfigError.InvalidKey),
-            ("sales.order", kinetiq.binding.Options { version: 0 }, kinetiq.ConfigError.InvalidKey),
-            ("sales.order", kinetiq.binding.Options { capacity: 0 }, kinetiq.ConfigError.InvalidLimit),
-            ("sales.order", kinetiq.binding.Options { concurrency: 65 }, kinetiq.ConfigError.InvalidLimit),
-            ("sales.order", kinetiq.binding.Options { timeout_ms: 86400001 }, kinetiq.ConfigError.InvalidPolicy),
-            ("sales.order", kinetiq.binding.Options { retries: 10 }, kinetiq.ConfigError.InvalidPolicy),
-            ("sales.order", kinetiq.binding.Options { retries: std.u64.MAX }, kinetiq.ConfigError.InvalidPolicy)
+            ("sales", hemoflux.binding.Options {}, hemoflux.ConfigError.InvalidKey),
+            ("sales.order", hemoflux.binding.Options { version: 0 }, hemoflux.ConfigError.InvalidKey),
+            ("sales.order", hemoflux.binding.Options { capacity: 0 }, hemoflux.ConfigError.InvalidLimit),
+            ("sales.order", hemoflux.binding.Options { concurrency: 65 }, hemoflux.ConfigError.InvalidLimit),
+            ("sales.order", hemoflux.binding.Options { timeout_ms: 86400001 }, hemoflux.ConfigError.InvalidPolicy),
+            ("sales.order", hemoflux.binding.Options { retries: 10 }, hemoflux.ConfigError.InvalidPolicy),
+            ("sales.order", hemoflux.binding.Options { retries: std.u64.MAX }, hemoflux.ConfigError.InvalidPolicy)
         ] {
-            let result = try kinetiq.binding.on(name, ok, options) { _ => let _ = calls.fetch_add(1, .Relaxed) }
+            let result = try hemoflux.binding.on(name, ok, options) { _ => let _ = calls.fetch_add(1, .Relaxed) }
             assert result is .Err(actual) && actual == error
         }
         assert calls.load(.Relaxed) == 0
     }
 }
 
-priv fn price_order(event: kinetiq.Envelope<str>, _id: str, _attempt: u64) -> kinetiq.Outcome {
+priv fn price_order(event: hemoflux.Envelope<str>, _id: str, _attempt: u64) -> hemoflux.Outcome {
     if event.payload.is_empty() { return .Permanent("missing SKU") }
     .Retryable("busy")
 }
 
-test "kinetiq.binding.on defaults exhaust three attempts and record one failure" {
-    provide { std.tasks.PoolTasks, kinetiq_testing.Recording } {
-        let report = kinetiq.binding.on("sales.order", price_order) { orders =>
+test "hemoflux.binding.on defaults exhaust three attempts and record one failure" {
+    provide { std.tasks.PoolTasks, hemoflux_testing.Recording } {
+        let report = hemoflux.binding.on("sales.order", price_order) { orders =>
             let _ = orders.try_publish("order-1", 42, "SKU-1")
         }?
-        kinetiq_testing.check_terminal(report)
+        hemoflux_testing.check_terminal(report)
         assert report.accepted == 1 && report.failed == 1 && report.attempts == 3 && report.retries == 2
-        let history = kinetiq_testing.Tape.read()
+        let history = hemoflux_testing.Tape.read()
         assert history.failures.len() == 1 && report.sink_errors == 0
         let f = history.failures[0]
         assert f.event_id == "order-1" && f.subscription_id == "sales.order"
@@ -57,10 +57,10 @@ test "kinetiq.binding.on defaults exhaust three attempts and record one failure"
     }
 }
 
-priv fn fulfill_order(event: kinetiq.Envelope<str>, id: str, attempt: u64) -> kinetiq.Outcome
-    needs { kinetiq_testing.Tape } {
+priv fn fulfill_order(event: hemoflux.Envelope<str>, id: str, attempt: u64) -> hemoflux.Outcome
+    needs { hemoflux_testing.Tape } {
     let starts: u64 = 0
-    for notice in kinetiq_testing.Tape.read().events {
+    for notice in hemoflux_testing.Tape.read().events {
         if notice.stage == .Started { starts += 1 }
     }
     if attempt != starts || id != "sales.order" || event.key.name != id ||
@@ -72,41 +72,41 @@ priv fn fulfill_order(event: kinetiq.Envelope<str>, id: str, attempt: u64) -> ki
     .Success
 }
 
-test "kinetiq.binding.on preserves typed delivery and shareable services through three retries" {
-    provide { std.tasks.PoolTasks, kinetiq_testing.Recording } {
+test "hemoflux.binding.on preserves typed delivery and shareable services through three retries" {
+    provide { std.tasks.PoolTasks, hemoflux_testing.Recording } {
         let accepted = std.sync.Atomic.new<bool>(false)
-        let report = kinetiq.binding.on("sales.order", fulfill_order, version: 4294967297, retries: 3) { orders =>
+        let report = hemoflux.binding.on("sales.order", fulfill_order, version: 4294967297, retries: 3) { orders =>
             let sku = "SKU-2"
             let receipt = orders.try_publish("order-2", 1700000000000, sku)
             accepted.store(receipt.status == .Accepted && receipt.targets.len() == 1 &&
                 receipt.targets[0].id == "sales.order" && receipt.targets[0].status == .Accepted &&
                 sku == "SKU-2", .Relaxed)
         }?
-        kinetiq_testing.check_terminal(report)
+        hemoflux_testing.check_terminal(report)
         assert accepted.load(.Relaxed) && report.accepted == 1 && report.completed == 1
         assert report.attempts == 4 && report.retries == 3
-        assert kinetiq_testing.Tape.read().failures.is_empty()
+        assert hemoflux_testing.Tape.read().failures.is_empty()
     }
 }
 
-test "kinetiq.binding.on never retries at zero or after a permanent failure at the maximum" {
+test "hemoflux.binding.on never retries at zero or after a permanent failure at the maximum" {
     for (retries, sku, reason) in [(0u64, "SKU-1", "busy"), (9u64, "", "missing SKU")] {
-        provide { std.tasks.PoolTasks, kinetiq_testing.Recording } {
-            let report = kinetiq.binding.on("sales.order", price_order, retries: retries) { orders =>
+        provide { std.tasks.PoolTasks, hemoflux_testing.Recording } {
+            let report = hemoflux.binding.on("sales.order", price_order, retries: retries) { orders =>
                 let _ = orders.try_publish("order-$retries", 1, sku)
             }?
-            kinetiq_testing.check_terminal(report)
+            hemoflux_testing.check_terminal(report)
             assert report.failed == 1 && report.attempts == 1 && report.retries == 0
-            let failures = kinetiq_testing.Tape.read().failures
+            let failures = hemoflux_testing.Tape.read().failures
             assert failures.len() == 1 && failures[0].reason == reason
         }
     }
 }
 
-test "kinetiq.binding.on drains an empty producer without invoking the handler" {
-    provide { std.tasks.PoolTasks, kinetiq.Noop } {
-        let report = kinetiq.binding.on("sales.order", ok) { _ => () }?
-        kinetiq_testing.check_terminal(report)
+test "hemoflux.binding.on drains an empty producer without invoking the handler" {
+    provide { std.tasks.PoolTasks, hemoflux.Noop } {
+        let report = hemoflux.binding.on("sales.order", ok) { _ => () }?
+        hemoflux_testing.check_terminal(report)
         assert report.accepted == 0 && report.rejected == 0 && report.attempts == 0
     }
 }

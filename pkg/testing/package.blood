@@ -1,6 +1,6 @@
 Package {
-    name: "kinetiq_testing"
+    name: "hemoflux_testing"
     version: "0.1.0"
     caps: [.Clock, .Scheduler]
-    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
+    deps: [Dep { name: "hemoflux", caps: [.Clock, .Scheduler] }]
 }

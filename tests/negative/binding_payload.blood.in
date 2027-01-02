@@ -1,11 +1,11 @@
 namespace negative
 
-priv fn handle(_event: kinetiq.Envelope<u64>, _id: str, _attempt: u64) -> kinetiq.Outcome {
-    kinetiq.Outcome.Success
+priv fn handle(_event: hemoflux.Envelope<u64>, _id: str, _attempt: u64) -> hemoflux.Outcome {
+    hemoflux.Outcome.Success
 }
 
-pub fn invalid() needs { kinetiq.Hooks, std.tasks.Tasks } fails { kinetiq.ConfigError } {
-    let _ = kinetiq.binding.on("orders.paid", handle) { publisher =>
+pub fn invalid() needs { hemoflux.Hooks, std.tasks.Tasks } fails { hemoflux.ConfigError } {
+    let _ = hemoflux.binding.on("orders.paid", handle) { publisher =>
         let _ = publisher.try_publish("one", 0, "wrong")
     }?
 }

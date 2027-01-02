@@ -1,4 +1,4 @@
-namespace kinetiq.binding
+namespace hemoflux.binding
 
 /// One local subscription. The event name also serves as its stable ID.
 @derive(Copy)
@@ -12,15 +12,15 @@ pub struct Options {
 
 @derive(Copy)
 pub struct Publisher<T> {
-    priv app: view kinetiq.Engine<T>
-    priv key: view kinetiq.EventKey
+    priv app: view hemoflux.Engine<T>
+    priv key: view hemoflux.EventKey
 }
 
 /// Borrow the payload so the caller can retry a refused offer with the same ID.
 pub fn Publisher.try_publish<T: std.Portable + std.Clone>(
     p: Publisher<T>, event_id: str, timestamp_ms: u64, payload: T
-) -> kinetiq.Receipt needs { kinetiq.Hooks } {
-    p.app.try_publish(kinetiq.Envelope {
+) -> hemoflux.Receipt needs { hemoflux.Hooks } {
+    p.app.try_publish(hemoflux.Envelope {
         event_id: event_id.clone(), key: p.key.to_owned(), timestamp_ms, payload: payload.clone()
     })
 }
@@ -29,27 +29,27 @@ pub fn Publisher.try_publish<T: std.Portable + std.Clone>(
 /// Returning from the producer closes admission and starts drain.
 pub fn on<T: std.Portable + std.Shareable + std.Clone>(
     name: str,
-    handler: (kinetiq.Envelope<T>, str, u64) -> kinetiq.Outcome from {},
+    handler: (hemoflux.Envelope<T>, str, u64) -> hemoflux.Outcome from {},
     options: Options = Options {},
     produce: Publisher<T> -> () from {}
-) -> kinetiq.ShutdownReport from {} needs { std.tasks.Tasks, kinetiq.Hooks } fails { kinetiq.ConfigError } {
+) -> hemoflux.ShutdownReport from {} needs { std.tasks.Tasks, hemoflux.Hooks } fails { hemoflux.ConfigError } {
     // Core counts the first attempt. Check before adding to avoid overflow.
     if options.retries > 9 { fail .InvalidPolicy }
-    let key = kinetiq.EventKey { name: name.clone(), version: options.version }
-    let sub = kinetiq.Subscription {
+    let key = hemoflux.EventKey { name: name.clone(), version: options.version }
+    let sub = hemoflux.Subscription {
         id: name.clone(), key: key.clone(), concurrency: options.concurrency,
         capacity: options.capacity, timeout_ms: options.timeout_ms,
-        retry: kinetiq.RetryPolicy { max_attempts: options.retries + 1 }
+        retry: hemoflux.RetryPolicy { max_attempts: options.retries + 1 }
     }
-    let app = kinetiq.open<T>([sub], kinetiq.Limits {})?
-    defer kinetiq.release(move app)
+    let app = hemoflux.open<T>([sub], hemoflux.Limits {})?
+    defer hemoflux.release(move app)
     let _ = app.start()
     scope {
         let producer = fork {
             if !std.tasks.scope_cancelled() { produce(Publisher { app, key }) }
             let _ = app.stop()
         }
-        let _ = kinetiq.serve(app, handler)
+        let _ = hemoflux.serve(app, handler)
         std.tasks.Task.join_ok(move producer)
         // Parent cancellation can stop workers before the last offer is rejected.
         app.report()

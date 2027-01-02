@@ -1,4 +1,4 @@
-namespace kinetiq
+namespace hemoflux
 
 priv fn drain_expired<T>(e: Engine<T>) -> bool {
     let since = e.stop_time.load(.Acquire)

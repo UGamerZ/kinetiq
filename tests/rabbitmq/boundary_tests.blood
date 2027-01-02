@@ -1,15 +1,15 @@
-namespace kinetiq_rabbitmq
+namespace hemoflux_rabbitmq
 
 @tag("pure")
 test "exchange and queue names separate versions and reject ambiguous segments" {
     let s = subscription("Order_42")
     s.id = "accounting.us-east_2"
     assert s.valid()
-    assert s.queue() == "kinetiq.q.accounting.us-east_2"
-    assert s.dead_queue() == "kinetiq.dead.accounting.us-east_2"
-    assert s.route.exchange() == "kinetiq.e.tests.Order_42.v1"
+    assert s.queue() == "hemoflux.q.accounting.us-east_2"
+    assert s.dead_queue() == "hemoflux.dead.accounting.us-east_2"
+    assert s.route.exchange() == "hemoflux.e.tests.Order_42.v1"
     s.route.key.version = 2
-    assert s.route.exchange() == "kinetiq.e.tests.Order_42.v2"
+    assert s.route.exchange() == "hemoflux.e.tests.Order_42.v2"
     for id in ["", ".leading", "trailing.", "two..dots", "orders.*", "a b", "a/b", "é"] {
         let bad = Subscription { id: id.clone(), ..s.clone() }
         assert !bad.valid()
@@ -76,16 +76,16 @@ test "prefetch budget covers every consumer at the exact boundary" {
 @tag("pure")
 test "retry limits allow immediate or capped retries and reject invalid policies" {
     let s = subscription("backoff")
-    s.retry = kinetiq.RetryPolicy { max_attempts: 1, initial_ms: 0, max_ms: 0 }
+    s.retry = hemoflux.RetryPolicy { max_attempts: 1, initial_ms: 0, max_ms: 0 }
     assert s.valid()
-    s.retry = kinetiq.RetryPolicy { max_attempts: 10, initial_ms: 86400000, max_ms: 86400000 }
+    s.retry = hemoflux.RetryPolicy { max_attempts: 10, initial_ms: 86400000, max_ms: 86400000 }
     assert s.valid()
     s.retry.max_ms = 86400001
     assert !s.valid()
     s.retry.max_ms = 86399999
     assert !s.valid()
     for n in [0u64, 11u64] {
-        s.retry = kinetiq.RetryPolicy { max_attempts: n }
+        s.retry = hemoflux.RetryPolicy { max_attempts: n }
         assert !s.valid()
     }
 }
@@ -98,7 +98,7 @@ priv struct WireOrder { note: str, cents: u64 }
 test "wire version one preserves strict nested data, escape sequences and trace identity" {
     let s = subscription("wire")
     s.route.key.version = 3
-    let e = kinetiq.Envelope {
+    let e = hemoflux.Envelope {
         key: s.route.key.clone(), event_id: "id-42", timestamp_ms: 1_800_000_000_123,
         correlation_id: .Some("line\nbreak"), causation_id: .Some("parent-7"),
         payload: WireOrder { note: "café \"special\"\\stock", cents: 9_007_199_254_740_993 },
@@ -158,7 +158,7 @@ test "encoded envelope limit is inclusive and a wrong route never passes encodin
     s.route.max_bytes = body.len()
     e.key.version += 1
     assert (try encode(s.route, e)) is .Err(.Schema)
-    e.key = kinetiq.EventKey { name: "other.size", version: 1 }
+    e.key = hemoflux.EventKey { name: "other.size", version: 1 }
     assert (try encode(s.route, e)) is .Err(.Schema)
 }
 
@@ -209,7 +209,7 @@ test "codec rejects duplicate identity fields including escaped spellings" {
 
 @tag("pure")
 test "every disposition refuses a stale generation before settlement" {
-    let outcomes: Vec<(Disposition, kinetiq.Settlement)> = [
+    let outcomes: Vec<(Disposition, hemoflux.Settlement)> = [
         (.Acked, .Ack), (.Nacked("failed"), .Reject), (.Cancelled, .LeaveUnacked),
         (.Invalid(.Json), .Reject), (.Invalid(.Schema), .Reject),
         (.Invalid(.Size), .Reject), (.Invalid(.Metadata), .Reject),
@@ -238,7 +238,7 @@ test "invalid topology and invalid batch tail have no partial broker effects" {
         assert (try declare_all(ch, [s.clone(), invalid])) is .Err(.Config(_))
         assert publish(conn, s.route, sample(s, 1))? == .Unroutable
         s.declare(ch)?
-        let batch = Vec.new<kinetiq.Envelope<u64>>()
+        let batch = Vec.new<hemoflux.Envelope<u64>>()
         assert (try publish_window(conn, s.route, batch)) is .Err(.Argument(_))
         batch.push(sample(s, 1))
         let wrong = sample(s, 2)
@@ -289,7 +289,7 @@ test "64 confirms fit one window and only an ACK replenishes a three-credit cons
         s.capacity = 2
         s.prefetch = 3
         let consumer = s.subscribe(ch)?
-        let batch = Vec.new<kinetiq.Envelope<u64>>()
+        let batch = Vec.new<hemoflux.Envelope<u64>>()
         for i in 0..64 { batch.push(sample(s, i)) }
         let outcomes = publish_window(conn, s.route, batch)?
         assert outcomes.len() == 64
@@ -331,7 +331,7 @@ test "a NACK can coexist with successful routing to another queue in the same wi
         let s = subscription("partial_nack")
         s.declare(ch)?
         let args = amqp.Table.new().with("x-max-length", 1i32).with("x-overflow", "reject-publish")
-        let limited = "kinetiq.q.partial_nack_limited"
+        let limited = "hemoflux.q.partial_nack_limited"
         ch.queue_declare(limited, amqp.QueueDeclareOptions { arguments: args })?
         ch.queue_bind(limited, s.route.exchange(), s.route.key.name)?
         let events = [sample(s, 1), sample(s, 2), sample(s, 3)]

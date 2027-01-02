@@ -1,4 +1,4 @@
-namespace kinetiq
+namespace hemoflux
 
 // Pause the only worker on its last item. All earlier deliveries have
 // finished, so the number of deferred drops can be inspected without races.

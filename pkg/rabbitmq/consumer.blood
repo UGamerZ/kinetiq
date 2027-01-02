@@ -1,4 +1,4 @@
-namespace kinetiq_rabbitmq
+namespace hemoflux_rabbitmq
 
 @derive(Eq, Show)
 pub enum Disposition { Acked, Nacked(str), Invalid(Invalid), Cancelled }
@@ -13,7 +13,7 @@ pub struct Receipt {
     pub attempts: u64,
 }
 
-priv fn checked<T: std.Json>(route: Route, delivery: amqp.Delivery) -> kinetiq.Envelope<T> fails { Invalid } {
+priv fn checked<T: std.Json>(route: Route, delivery: amqp.Delivery) -> hemoflux.Envelope<T> fails { Invalid } {
     let e = decode<T>(route, delivery.body)?
     if delivery.delivery_tag == 0 || delivery.consumer_tag.is_empty() ||
         delivery.exchange != route.exchange() || delivery.routing_key != route.key.name ||
@@ -37,7 +37,7 @@ priv fn wait_backoff(ms: u64) {
 @inline
 priv fn dispatch<T: std.Json>(
     s: Subscription, delivery: amqp.Delivery, generation: u64,
-    handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+    handler: |hemoflux.Envelope<T>, str, u64| -> hemoflux.Outcome from { handler }
 ) -> Receipt {
     let r = Receipt {
         disposition: .Cancelled, generation, delivery_tag: delivery.delivery_tag,
@@ -49,15 +49,15 @@ priv fn dispatch<T: std.Json>(
             return r
         }
     }
-    let logical = kinetiq.Delivery {
+    let logical = hemoflux.Delivery {
         envelope: move event, subscription_id: s.id.clone(), attempt: 0,
-        evidence: .Some(kinetiq.Evidence { generation, tag: delivery.delivery_tag, redelivered: delivery.redelivered }),
+        evidence: .Some(hemoflux.Evidence { generation, tag: delivery.delivery_tag, redelivered: delivery.redelivered }),
     }
     loop {
         if std.tasks.scope_cancelled() { return r }
         r.attempts += 1
         logical.attempt = r.attempts
-        let .Ok(result) = move (try kinetiq.dispatch(logical, s.route.key, handler)) else {
+        let .Ok(result) = move (try hemoflux.dispatch(logical, s.route.key, handler)) else {
             r.disposition = .Invalid(.Metadata)
             return r
         }
@@ -70,7 +70,7 @@ priv fn dispatch<T: std.Json>(
             .Permanent(reason) => { r.disposition = .Nacked(reason.clone()) },
             .Retryable(reason) => {
                 if r.attempts < s.retry.max_attempts {
-                    wait_backoff(kinetiq.backoff_ms(s.retry, r.attempts))
+                    wait_backoff(hemoflux.backoff_ms(s.retry, r.attempts))
                     continue
                 }
                 r.disposition = .Nacked(reason.clone())
@@ -80,21 +80,21 @@ priv fn dispatch<T: std.Json>(
     }
 }
 
-priv fn decision(r: Receipt, generation: u64) -> kinetiq.Settlement fails { kinetiq.TransportError } {
-    let proof = kinetiq.Evidence { generation: r.generation, tag: r.delivery_tag, redelivered: r.redelivered }
+priv fn decision(r: Receipt, generation: u64) -> hemoflux.Settlement fails { hemoflux.TransportError } {
+    let proof = hemoflux.Evidence { generation: r.generation, tag: r.delivery_tag, redelivered: r.redelivered }
     let result = match r.disposition {
-        .Acked => kinetiq.Outcome.Success,
-        .Invalid(_) | .Nacked(_) => kinetiq.Outcome.Permanent("rejected"),
-        .Cancelled => kinetiq.Outcome.Cancelled,
+        .Acked => hemoflux.Outcome.Success,
+        .Invalid(_) | .Nacked(_) => hemoflux.Outcome.Permanent("rejected"),
+        .Cancelled => hemoflux.Outcome.Cancelled,
     }
-    kinetiq.settlement(proof, generation, result)?
+    hemoflux.settlement(proof, generation, result)?
 }
 
 /// Scoped channel per pull. Closing returns any unacknowledged deliveries to the broker.
 @inline
 pub fn consume_one<T: std.Json>(
     conn: amqp.Connection, s: Subscription, wait_ms: u64, generation: u64,
-    handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+    handler: |hemoflux.Envelope<T>, str, u64| -> hemoflux.Outcome from { handler }
 ) -> Option<Receipt> needs { amqp.Io } fails { amqp.Error } {
     let state = PullState {}
     pull<T>(conn, s, wait_ms, generation, mut state, handler)?
@@ -116,7 +116,7 @@ priv fn remember(mut state: PullState, r: Receipt, delivery: amqp.Delivery, erro
 @inline
 priv fn pull<T: std.Json>(
     conn: amqp.Connection, s: Subscription, wait_ms: u64, generation: u64, mut state: PullState,
-    handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+    handler: |hemoflux.Envelope<T>, str, u64| -> hemoflux.Outcome from { handler }
 ) -> Option<Receipt> needs { amqp.Io } fails { amqp.Error } {
     if std.tasks.scope_cancelled() { fail .Cancelled }
     let ch = conn.create_channel()?
@@ -178,14 +178,14 @@ priv fn pull<T: std.Json>(
 
 priv fn reconnect_delay(state: PullState, attempt: u64, error: amqp.Error) -> u64 fails { amqp.Error } {
     if !state.retryable || attempt >= 6 || !error.is_recoverable() { fail error.clone() }
-    kinetiq.backoff_ms(kinetiq.RetryPolicy { max_attempts: 6, initial_ms: 100, max_ms: 2000 }, attempt)
+    hemoflux.backoff_ms(hemoflux.RetryPolicy { max_attempts: 6, initial_ms: 100, max_ms: 2000 }, attempt)
 }
 
 /// Recreate the connection, topology and consumer on every retry. Never reuse a tag.
 @inline
 pub fn receive<T: std.Json>(
     config: amqp.Config, s: Subscription, wait_ms: u64,
-    handler: |kinetiq.Envelope<T>, str, u64| -> kinetiq.Outcome from { handler }
+    handler: |hemoflux.Envelope<T>, str, u64| -> hemoflux.Outcome from { handler }
 ) -> Option<Receipt> needs { amqp.Io } fails { amqp.Error } {
     if config.timeout_ms == 0 || config.connection_timeout_ms == 0 { fail .Config("finite broker timeouts required") }
     let state = PullState { recovering: true }

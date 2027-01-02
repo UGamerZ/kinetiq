@@ -1,8 +1,16 @@
-# Kinetiq
+# ![](docs/hemoflux.svg) Hemoflux
 
 **v0.1.0 · experimental release candidate for Blood 0.0.30**
 
-Kinetiq routes typed events to bounded subscriptions. Applications choose how to handle a full queue, what to retry and when to stop. A receipt records which queues accepted each publication. A shutdown report accounts for the deliveries after processing.
+Hemoflux routes typed events to bounded subscriptions. Applications choose how to handle a full queue, what to retry and when to stop. A receipt records which queues accepted each publication. A shutdown report accounts for the deliveries after processing.
+
+To add Core to an existing Blood project, run this command in the directory containing `package.blood`.
+
+```sh
+blood pkg add github:UGamerZ/hemoflux --name hemoflux --branch dev --path pkg/core --caps Clock,Scheduler
+```
+
+Keep `package.lock` to pin the selected revision. See the [quickstart](docs/quickstart.md) and [API reference](docs/api.md). If you used an earlier preview, follow the [upgrade instructions](docs/release-notes.md#upgrading-an-earlier-preview).
 
 Core works offline without a broker, HTTP server or database. The optional [RabbitMQ adapter](docs/rabbitmq.md) passed [nine loopback checks](docs/adr/0004-rabbitmq-gate.md) on Linux. Blood is pre-alpha. Use trusted test data and read [SECURITY.md](SECURITY.md) before experimenting.
 
@@ -25,7 +33,7 @@ blood --frozen run order_pipeline.main
 * [Order pipeline](examples/order_pipeline/main.blood) runs two typed engines concurrently. The upstream workers publish invoices and join before invoice intake closes. Expect `4 orders, 4 invoices, 2500 cents`.
 * [RabbitMQ](examples/rabbitmq_demo/main.blood) runs on Linux with `scripts/broker.sh` (Docker) or `scripts/broker.sh --local` (installed RabbitMQ and Erlang). Both start a private loopback broker, test separate processes and inject connection failures. See [setup and test modes](docs/rabbitmq.md).
 
-For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/external.sh --git` to verify a separate consumer locked to the local Git commit. The [copyable local dependency recipe](docs/packaging.md) uses a workspace member called `kinetiq` with `caps: [.Clock, .Scheduler]`. A public release tag is pending owner approval.
+For a clean consumer run `scripts/external.sh`. After checkout, run `scripts/external.sh --git` to verify a separate consumer locked to the local Git commit. The [copyable local dependency recipe](docs/packaging.md) uses a workspace member called `hemoflux` with `caps: [.Clock, .Scheduler]`. A public release tag is pending owner approval.
 
 ## Install Core from Git
 
@@ -45,7 +53,7 @@ Package {
     entry: "hello_events.main"
     toolchain: "0.0.30"
     caps: [.Stdio, .Scheduler, .Clock]
-    deps: [Dep { name: "kinetiq", source: .Git { url: "https://github.com/UGamerZ/kinetiq.git", path: "pkg/core", rev: "$rev" }, caps: [.Clock, .Scheduler] }]
+    deps: [Dep { name: "hemoflux", source: .Git { url: "https://github.com/UGamerZ/hemoflux.git", path: "pkg/core", rev: "$rev" }, caps: [.Clock, .Scheduler] }]
 }
 MANIFEST
   blood pkg lock
@@ -59,37 +67,37 @@ Expect `orders.created: 2 deliveries completed`. Keep the generated lockfile. Ru
 
 ## One handler
 
-Core includes [`kinetiq.binding.on`](pkg/core/binding.blood). Pass an event name and your handler, then publish inside the block. The [complete example](examples/compact_binding/main.blood) provides `std.tasks.PoolTasks` and `kinetiq.Noop`.
+Core includes [`hemoflux.binding.on`](pkg/core/binding.blood). Pass an event name and your handler, then publish inside the block. The [complete example](examples/compact_binding/main.blood) provides `std.tasks.PoolTasks` and `hemoflux.Noop`.
 
 ```blood
-let report = kinetiq.binding.on("blockchain.transaction", process_transaction) { txs =>
+let report = hemoflux.binding.on("blockchain.transaction", process_transaction) { txs =>
     let receipt = txs.try_publish("tx-1", 1700000000000, Transaction { hash: "0xabc" })
     assert receipt.status == .Accepted
 }?
 assert report.completed == 1
 ```
 
-When the block returns, Kinetiq stops accepting events, drains accepted work and returns a shutdown report. The defaults give you one worker, 64 queue slots and up to two retries. Set only the [options](docs/quickstart.md#compact-binding) you need, such as `concurrency: 4, retries: 3` after the handler.
+When the block returns, Hemoflux stops accepting events, drains accepted work and returns a shutdown report. The defaults give you one worker, 64 queue slots and up to two retries. Set only the [options](docs/quickstart.md#compact-binding) you need, such as `concurrency: 4, retries: 3` after the handler.
 
 ## Multiple handlers
 
-This is the main flow from Hello events. `key`, `Order`, `bill` and `notify` belong to the application. Supply `std.tasks.PoolTasks` and a `kinetiq.Hooks` layer in the composition root. See the [full runnable example](examples/hello_events/main.blood) for effects and cleanup.
+This is the main flow from Hello events. `key`, `Order`, `bill` and `notify` belong to the application. Supply `std.tasks.PoolTasks` and a `hemoflux.Hooks` layer in the composition root. See the [full runnable example](examples/hello_events/main.blood) for effects and cleanup.
 
 ```blood
-let app = kinetiq.open<Order>([
-    kinetiq.Subscription { id: "billing", key: key.clone() },
-    kinetiq.Subscription { id: "notifications", key: key.clone(), concurrency: 2 }
-], kinetiq.Limits {})?
-defer kinetiq.release(move app)
+let app = hemoflux.open<Order>([
+    hemoflux.Subscription { id: "billing", key: key.clone() },
+    hemoflux.Subscription { id: "notifications", key: key.clone(), concurrency: 2 }
+], hemoflux.Limits {})?
+defer hemoflux.release(move app)
 assert app.start() == .Started
 let receipt = app.try_publish(event)
 assert receipt.status == .Accepted
 let _ = app.stop()
-let report = kinetiq.serve(app) { order, id, _attempt =>
+let report = hemoflux.serve(app) { order, id, _attempt =>
     match id {
         "billing" => bill(order.payload)
         "notifications" => notify(order.event_id)
-        _ => kinetiq.Outcome.Permanent("unbound subscription")
+        _ => hemoflux.Outcome.Permanent("unbound subscription")
     }
 }
 assert report.completed == 2

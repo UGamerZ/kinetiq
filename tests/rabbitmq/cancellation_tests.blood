@@ -1,4 +1,4 @@
-namespace kinetiq_rabbitmq
+namespace hemoflux_rabbitmq
 
 // Use a fresh channel outside the cancelled scope. Only the original delivery
 // should be available, and only this new consumer should acknowledge it.
@@ -48,10 +48,10 @@ test "scope cancellation during broker backoff wakes receive before the next inv
         let ch = conn.create_channel()?
         defer ch.close()
         let s = subscription("cancel_wait")
-        s.retry = kinetiq.RetryPolicy { initial_ms: 8000, max_ms: 8000 }
+        s.retry = hemoflux.RetryPolicy { initial_ms: 8000, max_ms: 8000 }
         s.declare(ch)?
         assert publish(conn, s.route, sample(s, 91))? == .Confirmed
-        let config = amqp.Config.from_url(std.sys.Env.var("KINETIQ_AMQP_URL") ?? "")?
+        let config = amqp.Config.from_url(std.sys.Env.var("HEMOFLUX_AMQP_URL") ?? "")?
         let entered = std.sync.WaitFlag.new()
         defer std.sync.WaitFlag.close(move entered)
         let calls: u64 = 0
@@ -99,9 +99,9 @@ test "scope cancellation overrides a terminal outcome before ACK or NACK" {
                 let token = std.tasks.scope_token()
                 let result = try consume_one<u64>(conn, s, 3000, 1) { _, _, _ =>
                     token.cancel()
-                    if i == 0 { kinetiq.Outcome.Success }
-                    else if i == 1 { kinetiq.Outcome.Permanent("bad") }
-                    else { kinetiq.Outcome.Retryable("exhausted") }
+                    if i == 0 { hemoflux.Outcome.Success }
+                    else if i == 1 { hemoflux.Outcome.Permanent("bad") }
+                    else { hemoflux.Outcome.Retryable("exhausted") }
                 }
                 assert result is .Ok(.Some(r)) && r.disposition == .Cancelled && r.attempts == 1
             }

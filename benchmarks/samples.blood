@@ -34,11 +34,11 @@ priv fn observations(c: Config) -> Observations {
     Observations { elapsed, retries: std.sync.Atomic.new<u64>(0) }
 }
 
-priv fn publish(c: Config, send: kinetiq.Envelope<Sample> -> u64 from { send }) -> Record needs { std.sys.Clock } {
+priv fn publish(c: Config, send: hemoflux.Envelope<Sample> -> u64 from { send }) -> Record needs { std.sys.Clock } {
     let enqueue_ns = Vec.with_capacity<u64>(capacity(c))
-    let e = kinetiq.Envelope {
+    let e = hemoflux.Envelope {
         event_id: "",
-        key: kinetiq.EventKey { name: "bench.input", version: 1 },
+        key: hemoflux.EventKey { name: "bench.input", version: 1 },
         timestamp_ms: std.sys.Clock.wall().ns.to_u64() / 1000000,
         payload: Sample { bytes: Vec.filled<u8>(c.bytes, 42), seq: 0, started: 0 }
     }
@@ -66,7 +66,7 @@ priv fn publish(c: Config, send: kinetiq.Envelope<Sample> -> u64 from { send }) 
     }
 }
 
-priv fn handle(c: Config, obs: Observations, event: kinetiq.Envelope<Sample>, route: u64, attempt: u64) -> bool {
+priv fn handle(c: Config, obs: Observations, event: hemoflux.Envelope<Sample>, route: u64, attempt: u64) -> bool {
     let payload = event.payload
     if c.retry_pct > 0 && attempt == 1 && payload.seq % 100 < c.retry_pct {
         let _ = obs.retries.fetch_add(1, .Relaxed)
