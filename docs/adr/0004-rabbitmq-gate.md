@@ -1,6 +1,6 @@
 # ADR 0004 · Isolate the RabbitMQ adapter
 
-**Accepted for single-node Linux loopback experiments.** The adapter has its own [manifest](../../pkg/rabbitmq/package.blood), [lock](../../pkg/rabbitmq/package.lock), workspace and [integration workflow](../../.github/workflows/broker.yml). Core users can build without AMQP, TLS or network grants. See the [user guide](../rabbitmq.md) for setup and API limits.
+**Accepted for single-node Linux loopback experiments.** The adapter has its own [manifest](../../pkg/rabbitmq/package.blood), [lock](../../pkg/rabbitmq/package.lock), workspace and [integration script](../../scripts/broker.sh). Core users can build without AMQP, TLS or network grants. See the [user guide](../rabbitmq.md) for setup and API limits.
 
 ## SP-07 client and security
 

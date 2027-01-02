@@ -2,6 +2,8 @@
 
 Read [the specification](docs/spec-v0.1.0.md), the decisions in [docs/adr](docs/adr) and [the current checkpoint](docs/progress.md). Use the pinned compiler and [setup instructions](docs/packaging.md). Keep public documentation in English.
 
+Keep library test cases under [tests](tests). Blood downloads every source in a package directory, including inline tests. Run `scripts/check-materials.sh` to check the package layout.
+
 Before proposing changes, run from the repository root with Clang and Blood on PATH.
 
 ```sh
@@ -12,9 +14,9 @@ scripts/bench.sh --smoke
 scripts/sustained.sh --smoke
 ```
 
-Keep library test cases under [tests](tests). Blood downloads every source in a package directory, including inline tests. Run `scripts/check-materials.sh` to check the package layout. See [test coverage](docs/testing.md) for test locations, fault injection and guard runs. For lifecycle changes, also run [native heap stress](docs/stress.md) on Linux and the [bounded admission model](model/README.md).
+See [test coverage](docs/testing.md) for test locations, fault injection and guard runs. For lifecycle changes, also run [native heap stress](docs/stress.md) on Linux and the [bounded admission model](model/README.md).
 
-Use `dev` for development and run checks locally. Branch pushes and pull requests have no automatic checks in this configuration. Before a release, choose **Actions → Release checks → Run workflow** and select the branch to verify. This runs Core, RabbitMQ and the release materials check. For a narrower check, run **Core** or **RabbitMQ** manually. Pushing the `v0.1.0` tag triggers the release checks, including installation from that tag. These workflows cannot create tags, publish or deploy.
+Use `dev` for development and run checks locally. Only `main` contains a workflow. Publishing a full GitHub Release from `main` runs Core, RabbitMQ and release material checks. Branch pushes, pull requests, tags alone and prereleases do not start CI. The workflow has read-only access and cannot publish or deploy.
 
 Keep Core free of unsafe code, FFI, network dependencies and ambient application state. Validate configuration before admitting events. Test each observable result, including overload, cancellation and secondary errors. Use fresh native runs for races. Provide both workload parameters and raw data for performance changes.
 
