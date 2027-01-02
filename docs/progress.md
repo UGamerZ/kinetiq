@@ -102,3 +102,5 @@
   }
 }
 ```
+
+Only `main` carries release CI. Local checks cover development. Publishing a full GitHub Release from `main` starts the hosted checks.

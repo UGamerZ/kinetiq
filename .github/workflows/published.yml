@@ -1,0 +1,123 @@
+name: Release checks
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_TOOLCHAIN_AUTO: "0"
+
+jobs:
+  review:
+    if: github.event.release.target_commitish == 'main' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      platforms: ${{ steps.materials.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the release commit belongs to main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Check release materials and supported platforms
+        id: materials
+        run: |
+          if [[ -x scripts/check-materials.sh ]]; then
+            scripts/check-materials.sh
+            echo 'platforms=["ubuntu-24.04","macos-15","ubuntu-24.04-arm"]' >> "$GITHUB_OUTPUT"
+          else
+            # The Blood 0.0.28 tree includes recorded benchmarks.
+            for file in README.md LICENSE SECURITY.md CONTRIBUTING.md CHANGELOG.md docs/benchmarks.md docs/sustained.md docs/acceptance-benchmarks.md docs/testing.md docs/compatibility.md docs/adr/0004-rabbitmq-gate.md; do
+              test -s "$file"
+            done
+            scripts/check-recordings.sh
+            echo 'platforms=["ubuntu-24.04","macos-15"]' >> "$GITHUB_OUTPUT"
+          fi
+          echo "Owner review covers the license, benchmark evidence, broker gate and limitations." >> "$GITHUB_STEP_SUMMARY"
+
+  core:
+    needs: review
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.review.outputs.platforms) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the pinned Blood toolchain
+        run: |
+          case "${{ matrix.os }}:$(uname -sm)" in
+            "ubuntu-24.04:Linux x86_64"|"macos-15:Darwin arm64"|"ubuntu-24.04-arm:Linux aarch64") uname -sm ;;
+            *) echo "Unexpected runner on $RUNNER_OS: $(uname -sm)" >&2; exit 1 ;;
+          esac
+          clang --version
+          BLOOD_HOME="$RUNNER_TEMP/kinetiq-blood" scripts/install-blood.sh
+          echo "$RUNNER_TEMP/kinetiq-blood" >> "$GITHUB_PATH"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Check workspace and examples
+        run: scripts/check.sh
+      - name: Test native, deterministic and optimized builds
+        run: |
+          scripts/test.sh
+          scripts/test.sh --release
+      - name: Check independent consumers
+        run: |
+          scripts/external.sh
+          scripts/external.sh --git
+      - name: Verify the public release commit over HTTPS
+        if: github.repository == 'UGamerZ/kinetiq' && github.event.repository.private == false
+        run: scripts/external.sh --git --github
+      - name: Verify the v0.1.0 package by tag
+        if: github.ref == 'refs/tags/v0.1.0'
+        run: |
+          scripts/external.sh --tag
+          if [[ "$GITHUB_REPOSITORY" == 'UGamerZ/kinetiq' ]]; then
+            scripts/external.sh --tag --github
+          fi
+      - name: Test memory guards and injected faults
+        if: runner.os == 'Linux'
+        run: |
+          scripts/test.sh --guard
+          python3 scripts/mutation-tests.py
+      - name: Check benchmark harness, queues, FIFO and latency histograms
+        run: |
+          scripts/bench.sh --smoke
+          scripts/sustained.sh --smoke
+      - name: Check live allocations after repeated shutdown
+        if: runner.os == 'Linux'
+        run: scripts/stress.sh
+      - name: Check the bounded admission model
+        run: scripts/test.sh --model
+
+  broker:
+    needs: review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BLOOD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install the pinned Blood toolchain
+        run: |
+          clang --version
+          BLOOD_HOME="$RUNNER_TEMP/kinetiq-blood" scripts/install-blood.sh
+          echo "$RUNNER_TEMP/kinetiq-blood" >> "$GITHUB_PATH"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Test against disposable RabbitMQ
+        run: scripts/broker.sh
