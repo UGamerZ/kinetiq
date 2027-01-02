@@ -1,0 +1,91 @@
+namespace hemoflux_core_tests
+
+@tag("pure")
+test "retry grows and saturates before overflow" {
+    let policy = hemoflux.RetryPolicy { max_ms: 350 }
+    assert hemoflux.backoff_ms(policy, 1) == 100
+    assert hemoflux.backoff_ms(policy, 2) == 200
+    assert hemoflux.backoff_ms(policy, 3) == 350
+    assert hemoflux.backoff_ms(hemoflux.RetryPolicy { initial_ms: 0 }, 10) == 0
+    assert hemoflux.backoff_ms(hemoflux.RetryPolicy { initial_ms: std.u64.MAX - 1, max_ms: std.u64.MAX }, 2) == std.u64.MAX
+}
+
+@tag("pure")
+test "configuration fails before allocation" {
+    let limits = hemoflux.Limits {}
+    let row = hemoflux.Subscription { id: "jobs", key: hemoflux.EventKey { name: "jobs.added", version: 1 } }
+    assert hemoflux.validate([row.clone()], limits)? == 1
+    assert (try hemoflux.validate([], limits)) is .Err(.Empty)
+    assert (try hemoflux.validate([row.clone(), row.clone()], limits)) is .Err(.DuplicateId)
+    assert (try hemoflux.validate([row.clone()], hemoflux.Limits { pending: 0 })) is .Err(.InvalidLimit)
+    assert (try hemoflux.validate([hemoflux.Subscription { capacity: 0, ..row.clone() }], limits)) is .Err(.InvalidLimit)
+    assert (try hemoflux.validate([hemoflux.Subscription { concurrency: 65, ..row.clone() }], limits)) is .Err(.InvalidLimit)
+    let wide = hemoflux.Subscription { id: "other", concurrency: 64, ..row.clone() }
+    assert (try hemoflux.validate([wide, row.clone()], limits)) is .Err(.WorkerBudget)
+    for n in [0u64, 11u64] {
+        let bad = hemoflux.Subscription { retry: hemoflux.RetryPolicy { max_attempts: n }, ..row.clone() }
+        assert (try hemoflux.validate([bad], limits)) is .Err(.InvalidPolicy)
+    }
+    assert !hemoflux.valid_key(hemoflux.EventKey { name: "orders..created", version: 1 })
+    assert !hemoflux.valid_key(hemoflux.EventKey { name: "orders.created", version: 0 })
+    assert !hemoflux.valid_key(hemoflux.EventKey { name: "orders.*", version: 1 })
+}
+
+priv fn accept_text(event: hemoflux.Envelope<str>, id: str, attempt: u64) -> hemoflux.Outcome {
+    if event.payload == "hi" && id == "mail" && attempt == 1 { .Success }
+    else { .Permanent("bad binding") }
+}
+
+@tag("pure")
+test "transport keeps type identity checks and generation evidence" {
+    let key = hemoflux.EventKey { name: "mail.ready", version: 1 }
+    let proof = hemoflux.Evidence { generation: 5, tag: 9, redelivered: true }
+    let msg = hemoflux.Delivery {
+        envelope: hemoflux.Envelope { event_id: "m1", key: key.clone(), timestamp_ms: 0, payload: "hi" },
+        subscription_id: "mail", attempt: 1, evidence: .Some(proof)
+    }
+    let result = hemoflux.dispatch(msg, key, accept_text)?
+    assert result is .Success
+    assert hemoflux.settlement(proof, 5, result)? == .Ack
+    assert hemoflux.settlement(proof, 5, .Permanent("invalid"))? == .Reject
+    assert hemoflux.settlement(proof, 5, .Cancelled)? == .LeaveUnacked
+    assert (try hemoflux.settlement(proof, 6, result)) is .Err(.StaleGeneration)
+    assert (try hemoflux.dispatch(msg, hemoflux.EventKey { name: "mail.ready", version: 2 }, accept_text)) is .Err(.UnsupportedSchema)
+    msg.subscription_id = "  "
+    assert (try hemoflux.dispatch(msg, key, accept_text)) is .Err(.Malformed)
+    msg.subscription_id = "mail"
+    msg.attempt = 0
+    assert (try hemoflux.dispatch(msg, key, accept_text)) is .Err(.Malformed)
+    msg.attempt = 1
+    msg.envelope.event_id = ""
+    assert (try hemoflux.dispatch(msg, key, accept_text)) is .Err(.Malformed)
+    msg.envelope.event_id = "m1"
+    for invalid in [hemoflux.EventKey { name: "mail.ready", version: 0 }, hemoflux.EventKey { name: "mail.*", version: 1 }] {
+        msg.envelope.key = invalid.clone()
+        assert (try hemoflux.dispatch(msg, invalid, accept_text)) is .Err(.Malformed)
+    }
+    assert !hemoflux.local_capabilities().confirms
+}
+
+@tag("pure")
+test "T10 dispatch compares the full schema version before invoking the handler" {
+    // Version 2^32 + 1 has the same low 32 bits as version 1.
+    let expected = hemoflux.EventKey { name: "mail.ready", version: 4294967297 }
+    let msg = hemoflux.Delivery {
+        envelope: hemoflux.Envelope { event_id: "m1", key: expected.clone(), timestamp_ms: 0, payload: "hi" },
+        subscription_id: "mail", attempt: 1
+    }
+    let calls: u64 = 0
+    for version in [expected.version, 1u64, 0u64] {
+        msg.envelope.key.version = version
+        let result = try hemoflux.dispatch(msg, expected) { event, id, attempt =>
+            calls += 1
+            assert event.key == expected
+            accept_text(event, id, attempt)
+        }
+        if version == expected.version { assert result is .Ok(.Success) }
+        else if version == 0 { assert result is .Err(.Malformed) }
+        else { assert result is .Err(.UnsupportedSchema) }
+        assert calls == 1
+    }
+}

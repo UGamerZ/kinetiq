@@ -1,0 +1,112 @@
+namespace hemoflux_core_tests
+
+@tag("pure")
+test "hemoflux.binding.on defaults match a single Core subscription" {
+    let options = hemoflux.binding.Options {}
+    let row = hemoflux.Subscription { id: "sales.order", key: key() }
+    assert options.version == row.key.version
+    assert options.capacity == row.capacity && options.concurrency == row.concurrency
+    assert options.timeout_ms == row.timeout_ms && options.retries + 1 == row.retry.max_attempts
+}
+
+@tag("native_unit")
+test "hemoflux.binding.on rejects invalid options before calling the producer" {
+    provide { std.tasks.PoolTasks, hemoflux.Noop } {
+        let calls = std.sync.Atomic.new<u64>(0)
+        for (name, options, error) in [
+            ("sales", hemoflux.binding.Options {}, hemoflux.ConfigError.InvalidKey),
+            ("sales.order", hemoflux.binding.Options { version: 0 }, hemoflux.ConfigError.InvalidKey),
+            ("sales.order", hemoflux.binding.Options { capacity: 0 }, hemoflux.ConfigError.InvalidLimit),
+            ("sales.order", hemoflux.binding.Options { concurrency: 65 }, hemoflux.ConfigError.InvalidLimit),
+            ("sales.order", hemoflux.binding.Options { timeout_ms: 86400001 }, hemoflux.ConfigError.InvalidPolicy),
+            ("sales.order", hemoflux.binding.Options { retries: 10 }, hemoflux.ConfigError.InvalidPolicy),
+            ("sales.order", hemoflux.binding.Options { retries: std.u64.MAX }, hemoflux.ConfigError.InvalidPolicy)
+        ] {
+            let result = try hemoflux.binding.on(name, ok, options) { _ => let _ = calls.fetch_add(1, .Relaxed) }
+            assert result is .Err(actual) && actual == error
+        }
+        assert calls.load(.Relaxed) == 0
+    }
+}
+
+priv fn price_order(event: hemoflux.Envelope<str>, _id: str, _attempt: u64) -> hemoflux.Outcome {
+    if event.payload.is_empty() { return .Permanent("missing SKU") }
+    .Retryable("busy")
+}
+
+test "hemoflux.binding.on defaults exhaust three attempts and record one failure" {
+    provide { std.tasks.PoolTasks, hemoflux_testing.Recording } {
+        let report = hemoflux.binding.on("sales.order", price_order) { orders =>
+            let _ = orders.try_publish("order-1", 42, "SKU-1")
+        }?
+        hemoflux_testing.check_terminal(report)
+        assert report.accepted == 1 && report.failed == 1 && report.attempts == 3 && report.retries == 2
+        let history = hemoflux_testing.Tape.read()
+        assert history.failures.len() == 1 && report.sink_errors == 0
+        let f = history.failures[0]
+        assert f.event_id == "order-1" && f.subscription_id == "sales.order"
+        assert f.attempts == 3 && f.reason == "busy"
+        let starts: u64 = 0
+        for notice in history.events {
+            if notice.stage == .Started {
+                starts += 1
+                assert notice.key == key() && notice.attempt == starts
+            }
+        }
+        assert starts == 3
+    }
+}
+
+priv fn fulfill_order(event: hemoflux.Envelope<str>, id: str, attempt: u64) -> hemoflux.Outcome
+    needs { hemoflux_testing.Tape } {
+    let starts: u64 = 0
+    for notice in hemoflux_testing.Tape.read().events {
+        if notice.stage == .Started { starts += 1 }
+    }
+    if attempt != starts || id != "sales.order" || event.key.name != id ||
+        event.key.version != 4294967297 || event.timestamp_ms != 1700000000000 ||
+        event.event_id != "order-2" || event.payload != "SKU-2" {
+        return .Permanent("wrong delivery")
+    }
+    if attempt < 4 { return .Retryable("busy") }
+    .Success
+}
+
+test "hemoflux.binding.on preserves typed delivery and shareable services through three retries" {
+    provide { std.tasks.PoolTasks, hemoflux_testing.Recording } {
+        let accepted = std.sync.Atomic.new<bool>(false)
+        let report = hemoflux.binding.on("sales.order", fulfill_order, version: 4294967297, retries: 3) { orders =>
+            let sku = "SKU-2"
+            let receipt = orders.try_publish("order-2", 1700000000000, sku)
+            accepted.store(receipt.status == .Accepted && receipt.targets.len() == 1 &&
+                receipt.targets[0].id == "sales.order" && receipt.targets[0].status == .Accepted &&
+                sku == "SKU-2", .Relaxed)
+        }?
+        hemoflux_testing.check_terminal(report)
+        assert accepted.load(.Relaxed) && report.accepted == 1 && report.completed == 1
+        assert report.attempts == 4 && report.retries == 3
+        assert hemoflux_testing.Tape.read().failures.is_empty()
+    }
+}
+
+test "hemoflux.binding.on never retries at zero or after a permanent failure at the maximum" {
+    for (retries, sku, reason) in [(0u64, "SKU-1", "busy"), (9u64, "", "missing SKU")] {
+        provide { std.tasks.PoolTasks, hemoflux_testing.Recording } {
+            let report = hemoflux.binding.on("sales.order", price_order, retries: retries) { orders =>
+                let _ = orders.try_publish("order-$retries", 1, sku)
+            }?
+            hemoflux_testing.check_terminal(report)
+            assert report.failed == 1 && report.attempts == 1 && report.retries == 0
+            let failures = hemoflux_testing.Tape.read().failures
+            assert failures.len() == 1 && failures[0].reason == reason
+        }
+    }
+}
+
+test "hemoflux.binding.on drains an empty producer without invoking the handler" {
+    provide { std.tasks.PoolTasks, hemoflux.Noop } {
+        let report = hemoflux.binding.on("sales.order", ok) { _ => () }?
+        hemoflux_testing.check_terminal(report)
+        assert report.accepted == 0 && report.rejected == 0 && report.attempts == 0
+    }
+}

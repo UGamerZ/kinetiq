@@ -1,0 +1,131 @@
+namespace hemoflux_rabbitmq
+
+// Keep these fixtures independent of the encoder. The strings in the arguments
+// are JSON source, so test cases can carry deliberately unpaired escapes.
+priv fn unicode_body(id: str, value: str) -> str {
+    "{\"wire_version\":1,\"event_id\":\"$id\",\"event_key\":\"tests.unicode\",\"schema_version\":1,\"timestamp_ms\":0,\"payload\":\"$value\"}"
+}
+
+@tag("pure")
+test "reject unpaired surrogate escapes before they change identity or payload" {
+    let s = subscription("unicode")
+    for invalid in ["\\uD800", "\\udfff", "\\ud800x", "\\uD83D\\u0041", "\\uDC00\\uD800"] {
+        assert (try decode<str>(s.route, unicode_body(invalid, "valid"))) is .Err(.Json)
+        assert (try decode<str>(s.route, unicode_body("one", invalid))) is .Err(.Json)
+    }
+}
+
+@tag("pure")
+test "preserve paired escapes, literal backslashes and a real replacement character" {
+    let s = subscription("unicode")
+    let body = unicode_body("\\uD83D\\uDE80", "é \\ud83d\\ude80 \\\\ud800 \\uFFFD")
+    let e = decode<str>(s.route, " \n$body\t ")?
+    assert e.event_id == "🚀"
+    assert e.payload == "é 🚀 \\ud800 �"
+    let again = decode<str>(s.route, encode(s.route, e)?)?
+    assert again.event_id == e.event_id && again.payload == e.payload
+}
+
+@tag("pure")
+test "consume exactly one UTF-8 document, including on the unescaped path" {
+    let s = subscription("unicode")
+    let body = unicode_body("one", "#")
+    assert (try decode<str>(s.route, "$body$body")) is .Err(.Json)
+    assert (try decode<str>(s.route, "$body\nnull")) is .Err(.Json)
+    let bytes: Vec<u8> = []
+    for i in 0..body.len() {
+        let b = body.byte(i)
+        bytes.push(if b == '#' { 0xff } else { b })
+    }
+    assert (try decode<str>(s.route, bytes)) is .Err(.Json)
+}
+
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+priv struct Reading { measured: f64, previous: Option<f64> }
+
+@tag("pure")
+test "reject null for a required numeric value while preserving optional values" {
+    let s = subscription("float")
+    let e = hemoflux.Envelope {
+        key: s.route.key.clone(), event_id: "n1", timestamp_ms: 1,
+        payload: Reading { measured: 1.25, previous: .None },
+    }
+    let body = encode(s.route, e)?
+    let copy = decode<Reading>(s.route, body)?
+    assert copy.payload.measured == 1.25 && copy.payload.previous == .None
+    e.payload.previous = .Some(1.75)
+    assert decode<Reading>(s.route, encode(s.route, e)?)?.payload.previous == .Some(1.75)
+    for bits in [0x7ff8000000000000u64, 0x7ff0000000000000u64, 0xfff0000000000000u64] {
+        e.payload.measured = std.f64.from_bits(bits)
+        assert (try encode(s.route, e)) is .Err(.Json)
+    }
+}
+
+test "dead-letter malformed Unicode without replacing identity or calling the handler" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_confirm_channel()?
+        defer ch.close()
+        let s = subscription("unicode")
+        s.declare(ch)?
+        // The first AMQP ID would match exactly if JSON decoding replaced the lone surrogate.
+        let cases = [
+            ("�", unicode_body("\\ud800", "valid")),
+            ("second", unicode_body("second", "\\uDC00")),
+            ("third", unicode_body("third", "\\uD83D\\uDE80")),
+        ]
+        for (id, body) in cases {
+            let props = amqp.Properties {
+                message_id: .Some(id.clone()), delivery_mode: .Some(.Persistent),
+                content_type: .Some("application/json"),
+            }
+            let _ = ch.publish(s.route.exchange(), s.route.key.name, body, props, true)?
+        }
+        ch.wait_for_confirms()?
+        assert ch.take_returns()?.is_empty()
+        let calls: u64 = 0
+        for i in 0..3 {
+            let result = consume_one<str>(conn, s, 2000, 1) { event, _, _ =>
+                calls += 1
+                if event.event_id == "third" && event.payload == "🚀" { .Success } else { .Cancelled }
+            }?
+            if i < 2 {
+                assert result is .Some(r) && r.attempts == 0 && r.disposition == .Invalid(.Json)
+                assert calls == 0
+            } else {
+                assert result is .Some(r) && r.attempts == 1 && r.disposition == .Acked && !r.redelivered
+                assert calls == 1
+            }
+        }
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+        assert ch.queue_declare_passive(s.dead_queue())?.message_count == 2
+    }
+}
+
+test "a non-finite float at the end of a batch prevents every send" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("float")
+        s.declare(ch)?
+        let first = hemoflux.Envelope {
+            key: s.route.key.clone(), event_id: "n1", timestamp_ms: 1, payload: 0.5f32,
+        }
+        let last = first.clone()
+        last.event_id = "n2"
+        last.payload = std.f32.from_bits(0x7fc00000)
+        assert (try publish_window(conn, s.route, [first.clone(), last])) is .Err(.Argument(_))
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+        assert publish(conn, s.route, first)? == .Confirmed
+        let result = consume_one<f32>(conn, s, 2000, 1) { event, _, _ =>
+            if event.event_id == "n1" && event.payload == 0.5f32 { .Success } else { .Cancelled }
+        }?
+        assert result is .Some(r) && r.disposition == .Acked
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+        assert ch.queue_declare_passive(s.dead_queue())?.message_count == 0
+    }
+}

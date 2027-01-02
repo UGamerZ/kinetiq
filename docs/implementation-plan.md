@@ -8,6 +8,13 @@
 - [x] C / local package — build a standalone Git dependency from a fresh shallow clone and verify the resolved commit and grants.
 - [x] C / release matrix — run hosted CI including Apple silicon and validate upstream HTTPS installation on the reviewed revision.
 - [x] D / M6 ← M4 — SP-07 and T16, ship adapter only if all nine broker scenarios pass.
+- [x] Owner decision — keep the release candidate. Defer license adoption, the public tag and publication.
+- [x] Core API — include the [single-handler shorthand](api.md#single-handler-binding) in `pkg/core` and verify [the example](../examples/compact_binding/main.blood) in a standalone consumer.
 - [ ] E — complete release acceptance with the hosted matrix, actual tag import, license decision and owner sign-off.
 
-These checkpoints track local implementation and review. The first [Core run](https://github.com/UGamerZ/kinetiq/actions/runs/53030098420) passed the HTTPS consumer on both platforms but failed at cold model setup. [RabbitMQ](https://github.com/UGamerZ/kinetiq/actions/runs/53030098492) passed. The [rerun](https://github.com/UGamerZ/kinetiq/actions/runs/53032391147) passed on Linux x86-64 and macOS arm64 after the lock-preserving fetch fix. The [expanded matrix](https://github.com/UGamerZ/kinetiq/actions/runs/53033173921) and [23 native broker cases](https://github.com/UGamerZ/kinetiq/actions/runs/53033173823) passed on the [measured revision](acceptance-benchmarks.md). See [release acceptance](release-notes.md).
+## Backlog
+
+These items are outside the v0.1.0 release gates. No release date is assigned.
+
+- [ ] Add optional handler decorators when Blood supports user-defined function attributes with compile-time binding generation. Generate a typed subscription and bind the annotated function at compile time. Invoke it on delivery. Preserve explicit `open` and `serve`. Check event name and version, stable subscription ID, concurrency, queue capacity, retry count and timeout against the equivalent explicit configuration. Test invalid payloads, duplicate IDs and non-shareable services. Follow [ADR 0001](adr/0001-static-handler-bindings.md).
+- [ ] Evaluate Kafka and NATS adapters independently. Specify delivery guarantees, recovery and integration tests for each transport before implementation. Both are [P2](spec-v0.1.0.md#11-приоритеты).

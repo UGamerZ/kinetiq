@@ -3,10 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# != 1 || -e $1 ]]; then
-    echo "usage: KINETIQ_CPUS=3,4 scripts/serial.sh NEW_RESULTS_DIRECTORY" >&2
+    echo "usage: HEMOFLUX_CPUS=3,4 scripts/serial.sh NEW_RESULTS_DIRECTORY" >&2
     exit 2
 fi
-pair=${KINETIQ_CPUS:?Set KINETIQ_CPUS to two available logical CPUs, for example 3,4}
+pair=${HEMOFLUX_CPUS:?Set HEMOFLUX_CPUS to two available logical CPUs, for example 3,4}
 taskset -c "$pair" python3 -c 'import os, sys
 if len(os.sched_getaffinity(0)) != 2: sys.exit("Exactly two CPUs are required")'
 mkdir -p "$1"
@@ -15,21 +15,19 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export BLOOD_JOBS=1
 export BLOOD_NO_VERDICT_CACHE=1
-scripts/build-previous.sh --original "$tmp/original"
-scripts/build-previous.sh "$tmp/reviewed"
-blood --frozen build sustained.main --opt 3 -o "$tmp/current"
+blood --frozen build sustained.main --opt 3 -o "$tmp/live"
 blood --frozen build benchmarks.main --opt 3 -o "$tmp/bursts"
 
 for size in 64 1024 16384; do
-    BLOOD_THREADS=2 taskset -c "$pair" python3 sustained/measure.py "$tmp/current" \
-        --before "$tmp/reviewed" --original "$tmp/original" --bytes "$size" --output "$out/live/$size"
+    BLOOD_THREADS=2 taskset -c "$pair" python3 sustained/measure.py "$tmp/live" \
+        --runs 6 --bytes "$size" --output "$out/live/$size"
 done
 
 BLOOD_THREADS=4 python3 benchmarks/measure.py "$tmp/bursts" --output "$out/bursts"
 mkdir "$out/rabbitmq"
-taskset -c "$pair" scripts/broker.sh --bench | tee "$tmp/broker.log"
-awk '/^trial,events,/{keep=1} /^deliveries\/s median/{keep=0} keep' "$tmp/broker.log" > "$out/rabbitmq/roundtrips.csv"
 sha256sum scripts/broker-measure.py scripts/broker-workspace.blood.in scripts/broker.sh \
     pkg/rabbitmq/*.blood pkg/rabbitmq/package.lock examples/rabbitmq_demo/*.blood \
     pkg/core/*.blood > "$out/rabbitmq/sources.sha256"
+taskset -c "$pair" scripts/broker.sh --bench | tee "$tmp/broker.log"
+awk '/^trial,events,/{keep=1} /^deliveries\/s median/{keep=0} keep' "$tmp/broker.log" > "$out/rabbitmq/roundtrips.csv"
 python3 scripts/verify-results.py --live "$out/live" --bursts "$out/bursts" --broker "$out/rabbitmq"

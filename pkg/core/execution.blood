@@ -1,9 +1,33 @@
-namespace kinetiq
+namespace hemoflux
 
-pub fn Engine.expired<T>(e: Engine<T>) -> bool {
+priv fn drain_expired<T>(e: Engine<T>) -> bool {
     let since = e.stop_time.load(.Acquire)
     std.tasks.scope_cancelled() || (since != std.u64.MAX &&
         std.perf.now_ns() - since >= e.limits.shutdown_ms * 1000000)
+}
+
+// A polling handler can occupy the last runnable thread before its alarm
+// starts. Check the calling job's monotonic budget directly in that case.
+pub fn Engine.expired<T>(e: Engine<T>) -> bool {
+    if drain_expired(e) { return true }
+    e.progress.with { mut s =>
+        let job = std.tasks.job_id()
+        for d in s.deadlines {
+            if d.job == job { break std.perf.now_ns() - d.start >= d.limit }
+        } else { false }
+    }
+}
+
+priv fn forget_deadline<T>(e: Engine<T>, job: u64) {
+    e.progress.with { mut s =>
+        for i in 0..s.deadlines.len() {
+            if s.deadlines[i].job == job {
+                let removed = try s.deadlines.swap_remove(i)
+                assert removed.is_ok()
+                break
+            }
+        }
+    }
 }
 
 priv fn finish(mut s: Progress, i: u64, stage: Stage, lost: bool, elapsed: u64) {
@@ -23,11 +47,11 @@ priv fn execute<T: std.Portable + std.Shareable>(e: Engine<T>, i: u64, event: En
     let lost = false
     let duration: u64 = 0
     let _ = e.takes[i].fetch_add(1, .Release)
-    while !e.expired() {
+    while !drain_expired(e) {
         notify(e, i, .Started, event.event_id, attempt + 1)
         // A synchronous Started hook can itself stop the engine. Count only
         // actual invocations, without ever rolling the attempt counter back.
-        if e.expired() { break }
+        if drain_expired(e) { break }
         attempt += 1
         let _ = e.starts[i].fetch_add(1, .Release)
         let before = std.perf.now_ns()
@@ -36,18 +60,25 @@ priv fn execute<T: std.Portable + std.Shareable>(e: Engine<T>, i: u64, event: En
             (move result, std.perf.now_ns() - before)
         } else {
             scope {
+                // At most one entry per worker. Remove the entry before this
+                // scope ends, without holding the progress lock during user code.
+                let job = std.tasks.job_id()
+                e.progress.with { mut s =>
+                    s.deadlines.push(Deadline { job, start: before, limit: c.timeout_ms * 1000000 })
+                }
+                defer forget_deadline(e, job)
                 timed(std.tasks.scope_token(), before, c.timeout_ms, event, c.id, attempt, handler)
             }
         }
         duration += elapsed
-        if e.expired() || (c.timeout_ms > 0 && elapsed >= c.timeout_ms * 1000000) { break }
+        if drain_expired(e) || (c.timeout_ms > 0 && elapsed >= c.timeout_ms * 1000000) { break }
         if outcome is .Success { stage = .Succeeded; break }
         if outcome is .Cancelled { break }
         if outcome is .Retryable(_) && attempt < c.retry.max_attempts {
             e.progress.with { mut s => s.metrics[i].retries += 1 }
             notify(e, i, .Retrying, event.event_id, attempt)
             let wait = backoff_ms(c.retry, attempt)
-            while wait > 0 && !e.expired() {
+            while wait > 0 && !drain_expired(e) {
                 let step = std.num.min(wait, 10)
                 if (try std.tasks.sleep(std.time.millis(step.to_i64()))).is_err() { break }
                 wait -= step
@@ -79,11 +110,14 @@ priv fn worker<T: std.Portable + std.Shareable>(e: Engine<T>, i: u64,
             break
         }
         let item = try e.queues[i].recv()
-        let .Ok(event) = move item else {
+        let .Ok(delivery) = move item else {
             if std.tasks.scope_cancelled() { let _ = e.stop() }
             break
         }
-        execute(e, i, event, handler)
+        execute(e, i, delivery.event, handler)
+        // Never wait for another publisher. A full return channel gives
+        // ownership back in the error, which is dropped here on the worker.
+        if delivery.large { let _ = e.returned.try_send(move delivery.event) }
     }
 }
 
@@ -124,9 +158,9 @@ pub fn serve<T: std.Portable + std.Shareable>(e: Engine<T>,
     let _ = e.stop()
     for i in 0..e.configs.len() {
         loop {
-            let .Ok(event) = e.queues[i].try_recv() else { break }
+            let .Ok(delivery) = e.queues[i].try_recv() else { break }
             let _ = e.takes[i].fetch_add(1, .Release)
-            notify(e, i, .Cancelled, event.event_id, 0)
+            notify(e, i, .Cancelled, delivery.event.event_id, 0)
             e.progress.with { mut s =>
                 s.settled += 1
                 s.metrics[i].cancelled += 1
@@ -134,6 +168,8 @@ pub fn serve<T: std.Portable + std.Shareable>(e: Engine<T>,
         }
         notify(e, i, .Shutdown, "", 0)
     }
+    // All workers have joined. No deferred copy can outlive Stopped.
+    while e.returned.try_recv().is_ok() { () }
     e.state.with { mut s =>
         s.finished_ns = std.perf.now_ns()
         s.phase = .Stopped

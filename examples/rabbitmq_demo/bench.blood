@@ -7,11 +7,11 @@ priv fn quantiles(mut times: Vec<u64>) -> str {
 }
 
 /// One in-flight event, including mandatory confirm, manual ACK and channel close.
-priv fn roundtrips(conn: amqp.Connection, s: kinetiq_rabbitmq.Subscription, count: u64) -> str
+priv fn roundtrips(conn: amqp.Connection, s: hemoflux_rabbitmq.Subscription, count: u64) -> str
     needs { amqp.Io } fails { amqp.Error } {
     let confirms = Vec.with_capacity<u64>(count)
     let total = Vec.with_capacity<u64>(count)
-    let event = kinetiq.Envelope {
+    let event = hemoflux.Envelope {
         event_id: "", key: s.route.key.clone(), timestamp_ms: 0, payload: Order { amount: 42 },
     }
     let allocations = std.perf.heap_allocs()
@@ -19,12 +19,12 @@ priv fn roundtrips(conn: amqp.Connection, s: kinetiq_rabbitmq.Subscription, coun
     let start = std.perf.now_ns()
     for i in 0..count {
         event.event_id = "sample-$i"
-        event.timestamp_ms = std.sys.Clock.wall().ns.to_u64() / 1_000_000
+        event.timestamp_ms = std.num.max(std.sys.Clock.wall().ns, 0i64).to_u64() / 1_000_000
         let before = std.perf.now_ns()
-        let result = kinetiq_rabbitmq.publish(conn, s.route, event)?
+        let result = hemoflux_rabbitmq.publish(conn, s.route, event)?
         assert result == .Confirmed
         confirms.push(std.perf.now_ns() - before)
-        let receipt = kinetiq_rabbitmq.consume_one<Order>(conn, s, 3000, 1) { e, _, _ =>
+        let receipt = hemoflux_rabbitmq.consume_one<Order>(conn, s, 3000, 1) { e, _, _ =>
             if e.event_id == event.event_id && e.payload.amount == 42 { .Success } else { .Cancelled }
         }?
         assert receipt is .Some(r) && r.disposition == .Acked && !r.redelivered

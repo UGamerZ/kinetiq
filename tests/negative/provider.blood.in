@@ -1,9 +1,9 @@
 namespace negative
 
 pub service Local { fn call() }
-pub fn invalid(e: kinetiq.Engine<u64>) needs { Local, kinetiq.Hooks, std.tasks.Tasks } {
-    let _ = kinetiq.serve(e) { _event, _id, _n =>
+pub fn invalid(e: hemoflux.Engine<u64>) needs { Local, hemoflux.Hooks, std.tasks.Tasks } {
+    let _ = hemoflux.serve(e) { _event, _id, _n =>
         Local.call()
-        kinetiq.Outcome.Success
+        hemoflux.Outcome.Success
     }
 }

@@ -1,7 +1,7 @@
 namespace negative
 
-pub fn invalid() fails { kinetiq.ConfigError } {
-    let q = kinetiq.Subscription { id: "a", key: kinetiq.EventKey { name: "a.b", version: 1 } }
-    let app = kinetiq.open<u64>([q], kinetiq.Limits {})?
+pub fn invalid() fails { hemoflux.ConfigError } {
+    let q = hemoflux.Subscription { id: "a", key: hemoflux.EventKey { name: "a.b", version: 1 } }
+    let app = hemoflux.open<u64>([q], hemoflux.Limits {})?
     let _ = app.start()
 }

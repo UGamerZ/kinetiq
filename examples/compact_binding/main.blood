@@ -1,0 +1,24 @@
+namespace compact_binding
+
+priv struct Transaction { hash: str }
+
+priv fn process_transaction(
+    event: hemoflux.Envelope<Transaction>, _id: str, attempt: u64
+) -> hemoflux.Outcome {
+    if event.payload.hash.is_empty() { return .Permanent("missing transaction hash") }
+    // Simulate a transient failure without a network call.
+    if attempt == 1 { return .Retryable("indexer busy") }
+    .Success
+}
+
+pub fn main() fails { hemoflux.ConfigError, std.sys.IoError } {
+    provide { std.tasks.PoolTasks, std.sys.SystemStdio, hemoflux.Noop } {
+        let report = hemoflux.binding.on("blockchain.transaction", process_transaction) { txs =>
+            let receipt = txs.try_publish("tx-1", 1700000000000, Transaction { hash: "0xabc" })
+            assert receipt.status == .Accepted
+        }?
+        assert report.completed == 1 && report.attempts == 2 && report.retries == 1
+        assert report.phase == .Stopped && report.not_drained == 0
+        std.sys.Stdio.write_out("completed=${report.completed} attempts=${report.attempts} retries=${report.retries}\n")?
+    }
+}

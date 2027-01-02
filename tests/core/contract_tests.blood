@@ -1,0 +1,297 @@
+namespace hemoflux_core_tests
+
+priv fn key() -> hemoflux.EventKey { hemoflux.EventKey { name: "sales.order", version: 1 } }
+priv fn config(id: str) -> hemoflux.Subscription {
+    hemoflux.Subscription { id: id.clone(), key: key(), retry: hemoflux.RetryPolicy { initial_ms: 0 } }
+}
+priv fn order(n: u64) -> hemoflux.Envelope<u64> {
+    hemoflux.Envelope { event_id: "order-$n", key: key(), timestamp_ms: 0, payload: n }
+}
+priv fn ok(event: hemoflux.Envelope<u64>, id: str, n: u64) -> hemoflux.Outcome {
+    hemoflux.Outcome.Success
+}
+
+test "T01 T02 typed fanout and stable order" {
+    provide { hemoflux_testing.Recording, std.tasks.PoolTasks, std.sys.Clock.Fixed } {
+        let e = hemoflux.open<u64>([config("bill"), config("ship")], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
+        assert !e.stop()
+        assert e.start() == .Started
+        assert e.start() == .AlreadyRunning
+        let event = hemoflux.stamp(key(), 4u64)
+        assert event.timestamp_ms == 0 && event.event_id == "event-1"
+        let r = e.try_publish(event)
+        assert r.status == .Accepted && r.targets.len() == 2
+        assert r.targets[0].id == "bill" && r.targets[1].id == "ship"
+        assert e.stop()
+        assert !e.stop()
+        let report = hemoflux.serve(e, ok)
+        assert report.completed == 2
+        hemoflux_testing.check_terminal(report)
+        assert e.start() == .Closed
+        for id in ["ship", "bill"] {
+            let m = e.metrics(id) ?? hemoflux.Counters {}
+            assert m.accepted == 1 && m.completed == 1 && m.attempts == 1
+        }
+        assert hemoflux.serve(e, ok).completed == 2
+        assert hemoflux_testing.Tape.read().events.len() == 8
+    }
+}
+
+test "T04 T10 T15 bounded FIFO with consumers halted and unknown version" {
+    provide { hemoflux_testing.Recording, std.tasks.PoolTasks } {
+        let c = config("bill")
+        c.capacity = 8
+        let e = hemoflux.open<u64>([c], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
+        assert e.start() == .Started
+        let other = order(8)
+        other.key.version = 2
+        assert e.try_publish(other).targets[0].status == .NoRoute
+        assert e.try_publish_to("unknown", order(0)).targets[0].status == .NoRoute
+        let unknown = hemoflux_testing.Tape.read()
+        assert unknown.events.len() == 2
+        for notice in unknown.events {
+            assert notice.stage == .Rejected && notice.subscription_id == ""
+            assert notice.key.name == "" && notice.key.version == 0
+        }
+        assert e.metrics("unknown").is_none()
+        for i in 0..8 { assert e.try_publish(order(i)).status == .Accepted }
+        assert e.try_publish(order(8)).targets[0].status == .Full
+        assert (e.metrics("bill") ?? hemoflux.Counters {}).queued == 8
+        assert e.stop()
+        assert e.try_publish(order(9)).targets[0].status == .Closed
+        let r = hemoflux.serve(e, ok)
+        hemoflux_testing.check_terminal(r)
+        assert r.completed == 8 && r.rejected == 4
+        let index: u64 = 0
+        for event in hemoflux_testing.Tape.read().events {
+            if event.stage == .Started {
+                assert event.event_id == "order-$index"
+                index += 1
+            }
+        }
+        assert index == 8
+    }
+}
+
+test "T08 T10 closed intake takes precedence over unknown addresses" {
+    provide { hemoflux_testing.Recording, std.tasks.PoolTasks } {
+        let e = hemoflux.open<u64>([config("bill")], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
+        let other = order(1)
+        other.key.version = 2
+        let before_start = e.try_publish(other)
+        assert e.start() == .Started
+        assert e.try_publish(other).targets[0].status == .NoRoute
+        assert e.try_publish_to("missing", order(2)).targets[0].status == .NoRoute
+        assert e.try_publish(order(3)).status == .Accepted
+        assert e.stop()
+        assert e.report().phase == .Draining
+        let addressed = e.try_publish_to("missing", order(4))
+        assert addressed.status == .Rejected && addressed.targets.len() == 1
+        assert addressed.targets[0].id == "missing" && addressed.targets[0].status == .Closed
+        assert before_start.targets[0].status == .Closed
+        let targets = Vec.new<hemoflux.Target>()
+        assert e.try_publish_into(other, mut targets) == .Rejected
+        assert targets.len() == 1 && targets[0].id == "" && targets[0].status == .Closed
+        let r = hemoflux.serve(e, ok)
+        hemoflux_testing.check_terminal(r)
+        assert r.completed == 1 && r.rejected == 5
+        assert e.try_publish(other).targets[0].status == .Closed
+        assert e.try_publish_to("bill", other).targets[0].status == .Closed
+        assert e.report().rejected == 7
+        assert e.metrics("missing").is_none()
+        let counted: u64 = 0
+        for notice in hemoflux_testing.Tape.read().events {
+            if notice.stage == .Rejected {
+                assert notice.subscription_id == "" && notice.key.name == "" && notice.key.version == 0
+                counted += 1
+            }
+        }
+        assert counted == 7
+    }
+}
+
+test "T05 partial retry only rejected route" {
+    provide { hemoflux_testing.Recording, std.tasks.PoolTasks } {
+        let c = config("b")
+        c.capacity = 1
+        let e = hemoflux.open<u64>([config("a"), c], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
+        assert e.start() == .Started
+        assert e.try_publish_to("b", order(1)).status == .Accepted
+        let event = order(2)
+        let receipt = e.try_publish(event)
+        assert receipt.status == .Partial
+        assert receipt.targets[0].status == .Accepted && receipt.targets[1].status == .Full
+        let r = hemoflux.serve(e) { msg, id, _attempt =>
+            if id == "b" && msg.payload == 1 {
+                let retry = e.try_publish_to(receipt.targets[1].id, event)
+                let stopped = e.stop()
+                if retry.status != .Accepted || !stopped { return hemoflux.Outcome.Permanent("retry failed") }
+            }
+            hemoflux.Outcome.Success
+        }
+        hemoflux_testing.check_terminal(r)
+        assert r.completed == 3 && r.rejected == 1
+        assert (e.metrics("a") ?? hemoflux.Counters {}).completed == 1
+        assert (e.metrics("b") ?? hemoflux.Counters {}).completed == 2
+    }
+}
+
+test "T06 T07 T12 attempt identity terminal sink hooks metrics" {
+    provide { hemoflux_testing.Recording, std.tasks.PoolTasks } {
+        let e = hemoflux.open<u64>([config("sink")], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
+        assert e.start() == .Started
+        for n in 0..3 { assert e.try_publish(order(n)).status == .Accepted }
+        assert e.stop()
+        let r = hemoflux.serve(e) { msg, _id, n =>
+            if msg.event_id != "order-${msg.payload}" { return hemoflux.Outcome.Permanent("id changed") }
+            if msg.payload == 0 && n == 3 { hemoflux.Outcome.Success }
+            else if msg.payload == 1 { hemoflux.Outcome.Permanent("bad data") }
+            else { hemoflux.Outcome.Retryable("busy") }
+        }
+        hemoflux_testing.check_terminal(r)
+        assert r.attempts == 7 && r.retries == 4 && r.failed == 2 && r.completed == 1
+        assert r.sink_errors == 0 && r.observer_errors == 0
+        let tape = hemoflux_testing.Tape.read()
+        assert tape.failures.len() == 2
+        assert tape.failures[0].event_id == "order-1" && tape.failures[0].attempts == 1
+        assert tape.failures[0].subscription_id == "sink"
+        assert tape.failures[0].reason == "bad data"
+        assert tape.failures[1].subscription_id == "sink" && tape.failures[1].attempts == 3
+        assert tape.failures[1].event_id == "order-2" && tape.failures[1].reason == "busy"
+        // Intake closed before this single worker began, so the entire trace
+        // is ordered. Retrying identifies the attempt that just failed.
+        let expected: Vec<(hemoflux.Stage, str, u64)> = [
+            (.Enqueued, "order-0", 0), (.Enqueued, "order-1", 0), (.Enqueued, "order-2", 0),
+            (.Started, "order-0", 1), (.Retrying, "order-0", 1),
+            (.Started, "order-0", 2), (.Retrying, "order-0", 2),
+            (.Started, "order-0", 3), (.Succeeded, "order-0", 3),
+            (.Started, "order-1", 1), (.Failed, "order-1", 1),
+            (.Started, "order-2", 1), (.Retrying, "order-2", 1),
+            (.Started, "order-2", 2), (.Retrying, "order-2", 2),
+            (.Started, "order-2", 3), (.Failed, "order-2", 3),
+            (.Shutdown, "", 0)
+        ]
+        assert tape.events.len() == expected.len()
+        for i in 0..expected.len() {
+            let notice = tape.events[i]
+            let (stage, event_id, attempt) = expected[i]
+            assert notice.subscription_id == "sink" && notice.key == key()
+            assert notice.stage == stage && notice.event_id == event_id && notice.attempt == attempt
+        }
+        let m = e.metrics("sink") ?? hemoflux.Counters {}
+        assert m.queued == 0 && m.in_flight == 0 && m.accepted == m.completed + m.failed
+        assert m.attempts == r.attempts && m.retries == r.retries
+        assert m.completed == r.completed && m.failed == r.failed
+    }
+}
+
+test "T07 observer and sink errors do not repeat business calls" {
+    provide { hemoflux_testing.Broken, std.tasks.PoolTasks } {
+        let e = hemoflux.open<u64>([config("sink")], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
+        assert e.start() == .Started
+        assert e.try_publish(order(1)).status == .Accepted
+        assert e.stop()
+        let r = hemoflux.serve(e) { _msg, _id, _n => hemoflux.Outcome.Permanent("rejected") }
+        hemoflux_testing.check_terminal(r)
+        assert r.attempts == 1 && r.failed == 1 && r.sink_errors == 1
+        assert r.observer_errors == 4
+        assert e.try_publish_to("missing", order(2)).targets[0].status == .Closed
+        assert e.report().observer_errors == 5
+    }
+}
+
+test "T03 competing consumers dispatch every index exactly once" {
+    provide { hemoflux.Noop, std.tasks.PoolTasks } {
+        let c = config("indexed")
+        c.capacity = 10000
+        c.concurrency = 4
+        let e = hemoflux.open<u64>([c], hemoflux.Limits { pending: 10000 })?
+        defer hemoflux.release(move e)
+        assert e.start() == .Started
+        for i in 0..10000 { assert e.try_publish(order(i)).status == .Accepted }
+        assert e.stop()
+        let seen = std.sync.Mutex.new(Vec.filled(10000, 0u64))
+        let r = hemoflux.serve(e) { msg, _id, _n =>
+            seen.with { mut counts => counts[msg.payload] += 1 }
+            hemoflux.Outcome.Success
+        }
+        let counts = std.sync.Mutex.into_inner(move seen)
+        for n in counts { assert n == 1 }
+        hemoflux_testing.check_terminal(r)
+        assert r.attempts == 10000 && r.completed == 10000
+    }
+}
+
+test "T01 T02 T05 owned payload and ordered partial receipt beyond four targets" {
+    provide { hemoflux.Noop, std.tasks.PoolTasks } {
+        let routes: Vec<hemoflux.Subscription> = [config("a"), config("b"), config("c"), config("d"), config("e"), config("f")]
+        let e = hemoflux.open<Vec<u8>>(routes, hemoflux.Limits { pending: 5 })?
+        defer hemoflux.release(move e)
+        assert e.start() == .Started
+        let msg = hemoflux.Envelope {
+            event_id: "long-owned-event-id-for-heap-storage",
+            key: key(), timestamp_ms: 1, payload: Vec.filled<u8>(16384, 17)
+        }
+        let receipt = e.try_publish(msg)
+        assert receipt.status == .Partial && receipt.targets.len() == 6
+        for i in 0..6 {
+            let result = receipt.targets[i]
+            assert result.id == routes[i].id
+            if i == 5 { assert result.status == .Full } else { assert result.status == .Accepted }
+        }
+        msg.event_id = "publisher-reused-the-buffer"
+        msg.payload[0] = 18
+        msg.payload[16383] = 19
+        assert e.stop()
+        let r = hemoflux.serve(e) { event, id, attempt =>
+            if event.event_id == "long-owned-event-id-for-heap-storage" && event.payload.len() == 16384 &&
+                event.payload[0] == 17 && event.payload[16383] == 17 && id != "f" && attempt == 1 {
+                hemoflux.Outcome.Success
+            } else { hemoflux.Outcome.Permanent("wrong payload or route") }
+        }
+        hemoflux_testing.check_terminal(r)
+        assert r.completed == 5 && r.rejected == 1
+        for i in 0..6 {
+            let m = e.metrics(routes[i].id) ?? hemoflux.Counters {}
+            if i == 5 { assert m.completed == 0 && m.rejected == 1 }
+            else { assert m.completed == 1 && m.rejected == 0 }
+        }
+    }
+}
+
+test "T04 T05 T10 reuse replaces all receipt entries across routes and refusals" {
+    provide { hemoflux_testing.Recording, std.tasks.PoolTasks } {
+        let b = config("b")
+        b.capacity = 1
+        let other = config("other")
+        other.key.version = 2
+        let e = hemoflux.open<u64>([config("a"), b, other], hemoflux.Limits {})?
+        defer hemoflux.release(move e)
+        assert e.start() == .Started
+        let targets = Vec.new<hemoflux.Target>()
+        assert e.try_publish_into(order(0), mut targets) == .Accepted
+        assert targets.len() == 2 && targets[0].id == "a" && targets[1].id == "b"
+        assert targets[0].status == .Accepted && targets[1].status == .Accepted
+        assert e.try_publish_into(order(1), mut targets) == .Partial
+        assert targets.len() == 2 && targets[0].status == .Accepted && targets[1].status == .Full
+        let event = order(2)
+        event.key.version = 2
+        assert e.try_publish_into(event, mut targets) == .Accepted
+        assert targets.len() == 1 && targets[0].id == "other" && targets[0].status == .Accepted
+        event.key.version = 3
+        assert e.try_publish_into(event, mut targets) == .Rejected
+        assert targets.len() == 1 && targets[0].id == "" && targets[0].status == .NoRoute
+        assert e.stop()
+        assert e.try_publish_into(order(3), mut targets) == .Rejected
+        assert targets.len() == 2 && targets[0].status == .Closed && targets[1].status == .Closed
+        let r = hemoflux.serve(e, ok)
+        hemoflux_testing.check_terminal(r)
+        assert r.completed == 4 && r.rejected == 4
+    }
+}

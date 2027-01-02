@@ -11,6 +11,10 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 # Description, module, one unique replacement, one unique test name fragment.
 MUTATIONS = [
+    ("count the initial binding attempt as a retry", "binding", "options.retries + 1",
+     "options.retries", "defaults exhaust three attempts"),
+    ("run a producer after cancellation", "binding", "if !std.tasks.scope_cancelled()",
+     "if true", "skips the producer in an already cancelled scope"),
     ("omit real retry waits", "execution", "let wait = backoff_ms(c.retry, attempt)",
      "let wait = backoff_ms(c.retry, attempt) * 0", "nonzero backoff completes"),
     ("lose handler duration", "execution", "handler_ns += elapsed",
@@ -19,6 +23,10 @@ MUTATIONS = [
      "delay >= policy.max_ms / 2", "backoff distinguishes exact half"),
     ("use monotonic time as an epoch", "transport", "std.sys.Clock.wall().ns",
      "std.sys.Clock.now().to_i64()", "stamping truncates wall time"),
+    ("wrap pre-epoch timestamps", "transport", "std.num.max(std.sys.Clock.wall().ns, 0i64)",
+     "std.sys.Clock.wall().ns", "stamping clamps pre-epoch"),
+    ("share a deadline across jobs", "execution", "d.job == job", "d.job != 0 && job != 0",
+     "unrelated worker ignores"),
     ("ignore extra schema segments", "local", "parts.len() != 2",
      "parts.len() < 2", "registration rejects empty segments"),
     ("reject the largest supported queue", "local", "c.capacity > 65536",
@@ -45,6 +53,16 @@ MUTATIONS = [
      "s.metrics[i].observer_errors += 0", "observer and sink errors do not repeat"),
     ("accept a stale settlement", "transport", "proof.generation != generation",
      "proof.generation > generation", "transport keeps type identity"),
+    ("ignore the pending bound on deferred drops", "local", "std.num.min(limits.pending, 4)",
+     "4", "single pending slot also bounds"),
+    ("retain small copies", "local", "bytes >= 1024",
+     "bytes >= 1", "small copies bypass deferred"),
+    ("retain oversized clones", "local", "bytes <= 1048576", "bytes <= 4194304",
+     "very large copies bypass deferred"),
+    ("skip publisher reclamation", "local", "if large { let _ = e.returned.try_recv() }",
+     "if !large { let _ = e.returned.try_recv() }", "large settled copies stay bounded"),
+    ("retain completed events at shutdown", "execution", "while e.returned.try_recv().is_ok() { () }",
+     "", "large settled copies stay bounded"),
     ("allow one extra worker", "local", "workers > 64", "workers > 65",
      "configuration fails before allocation"),
 ]
@@ -79,12 +97,14 @@ def execute(work, pattern, *, fault=False):
 
 
 def main():
-    with TemporaryDirectory(prefix="kinetiq-mutations-") as folder:
+    with TemporaryDirectory(prefix="hemoflux-mutations-") as folder:
         work = Path(folder)
-        for member in ("pkg/core", "pkg/testing"):
+        for member in ("pkg/core", "pkg/testing", "tests/core"):
             shutil.copytree(ROOT / member, work / member)
+        for test in (ROOT / "tests/internal").glob("*_tests.blood"):
+            shutil.copy2(test, work / "pkg/core")
         (work / "workspace.blood").write_text(
-            'Workspace { members: ["pkg/core", "pkg/testing"], toolchain: "0.0.28" }\n')
+            'Workspace { members: ["pkg/core", "pkg/testing", "tests/core"], toolchain: "0.0.30" }\n')
         subprocess.run(["blood", "pkg", "lock"], cwd=work, check=True, timeout=45)
         controls = {pattern: execute(work, pattern) for pattern in sorted({m[-1] for m in MUTATIONS})}
         print(f"{len(controls)} unchanged native controls passed", flush=True)

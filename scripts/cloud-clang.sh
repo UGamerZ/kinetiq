@@ -2,7 +2,7 @@
 # Debian 13 x86_64 cloud image already supplies libLLVM19, binutils and libc-dev.
 # Hashes from trixie main/binary-amd64 Packages verified with Debian's sqv keyring.
 set -euo pipefail
-dest=${BLOOD_HOME:-/workspace/.blood}
+dest=${BLOOD_HOME:-/workspace/.blood-0.0.30}
 if [[ -x "$dest/clang" ]] && LD_LIBRARY_PATH="$dest/usr/lib/x86_64-linux-gnu" "$dest/clang" --version | grep -q "19.1.7"; then exit 0; fi
 mkdir -p "$dest"
 work=$(mktemp -d)

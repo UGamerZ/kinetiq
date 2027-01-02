@@ -1,0 +1,137 @@
+namespace hemoflux_rabbitmq
+
+// Use a fresh channel outside the cancelled scope. Only the original delivery
+// should be available, and only this new consumer should acknowledge it.
+priv fn check_returned(conn: amqp.Connection, s: Subscription, value: u64) needs { amqp.Io } fails { amqp.Error } {
+    let got = consume_one<u64>(conn, s, 3000, 2) { event, id, attempt =>
+        if event.event_id == "event-$value" && event.payload == value && id == s.id && attempt == 1 {
+            .Success
+        } else { .Cancelled }
+    }?
+    assert got is .Some(r) && r.disposition == .Acked && r.redelivered && r.generation == 2 && r.attempts == 1
+    let ch = conn.create_channel()?
+    defer ch.close()
+    let q = ch.queue_declare_passive(s.queue())?
+    assert q.message_count == 0 && q.consumer_count == 0
+    assert ch.queue_declare_passive(s.dead_queue())?.message_count == 0
+}
+
+test "cancelled handler cannot start an immediate retry and the broker redelivers" {
+    provide { std.sys.Host, tls.Disabled, std.tasks.PoolTasks } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("cancel_immediate")
+        s.retry.initial_ms = 0
+        s.declare(ch)?
+        assert publish(conn, s.route, sample(s, 73))? == .Confirmed
+        let calls: u64 = 0
+        scope {
+            let token = std.tasks.scope_token()
+            let result = try consume_one<u64>(conn, s, 3000, 1) { _, _, _ =>
+                calls += 1
+                token.cancel()
+                .Retryable("busy")
+            }
+            assert calls == 1
+            assert result is .Ok(.Some(r)) && r.disposition == .Cancelled && r.attempts == 1 && !r.redelivered
+        }
+        check_returned(conn, s, 73)?
+    }
+}
+
+test "scope cancellation during broker backoff wakes receive before the next invocation" {
+    provide { std.sys.Host, tls.Disabled, std.tasks.PoolTasks } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("cancel_wait")
+        s.retry = hemoflux.RetryPolicy { initial_ms: 8000, max_ms: 8000 }
+        s.declare(ch)?
+        assert publish(conn, s.route, sample(s, 91))? == .Confirmed
+        let config = amqp.Config.from_url(std.sys.Env.var("HEMOFLUX_AMQP_URL") ?? "")?
+        let entered = std.sync.WaitFlag.new()
+        defer std.sync.WaitFlag.close(move entered)
+        let calls: u64 = 0
+        let started: u64 = 0
+        scope {
+            let token = std.tasks.scope_token()
+            let interrupter = fork {
+                let ready = entered.wait_timeout(5000000000)
+                if ready {
+                    // Give the synchronous handler time to return Retryable.
+                    let delay = std.sync.WaitFlag.new()
+                    let _ = delay.wait_timeout(50000000)
+                    std.sync.WaitFlag.close(move delay)
+                    token.cancel()
+                }
+                ready
+            }
+            let result = try receive<u64>(config, s, 3000) { _, _, _ =>
+                calls += 1
+                started = std.perf.now_ns()
+                entered.notify_all()
+                .Retryable("later")
+            }
+            assert std.tasks.Task.join_ok(move interrupter)
+            assert calls == 1
+            assert result is .Ok(.Some(r)) && r.disposition == .Cancelled && r.attempts == 1 && !r.redelivered
+        }
+        assert std.perf.now_ns() - started < 7000000000
+        check_returned(conn, s, 91)?
+    }
+}
+
+test "scope cancellation overrides a terminal outcome before ACK or NACK" {
+    provide { std.sys.Host, tls.Disabled, std.tasks.PoolTasks } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("cancel_terminal")
+        s.retry.max_attempts = 1
+        s.declare(ch)?
+        for i in 0..3 {
+            assert publish(conn, s.route, sample(s, i))? == .Confirmed
+            scope {
+                let token = std.tasks.scope_token()
+                let result = try consume_one<u64>(conn, s, 3000, 1) { _, _, _ =>
+                    token.cancel()
+                    if i == 0 { hemoflux.Outcome.Success }
+                    else if i == 1 { hemoflux.Outcome.Permanent("bad") }
+                    else { hemoflux.Outcome.Retryable("exhausted") }
+                }
+                assert result is .Ok(.Some(r)) && r.disposition == .Cancelled && r.attempts == 1
+            }
+            check_returned(conn, s, i)?
+        }
+    }
+}
+
+test "a pre-cancelled pull leaves the first delivery untouched" {
+    provide { std.sys.Host, tls.Disabled, std.tasks.PoolTasks } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("cancel_already")
+        s.declare(ch)?
+        assert publish(conn, s.route, sample(s, 55))? == .Confirmed
+        let calls: u64 = 0
+        scope {
+            std.tasks.scope_token().cancel()
+            let result = try consume_one<u64>(conn, s, 3000, 1) { _, _, _ =>
+                calls += 1
+                .Success
+            }
+            assert result is .Err(.Cancelled)
+        }
+        assert calls == 0
+        let got = consume_one<u64>(conn, s, 3000, 2) { event, _, _ =>
+            if event.payload == 55 { .Success } else { .Cancelled }
+        }?
+        assert got is .Some(r) && r.disposition == .Acked && !r.redelivered
+    }
+}

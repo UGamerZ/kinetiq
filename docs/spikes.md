@@ -1,14 +1,46 @@
-# Blood capability checks
-Blood 0.0.28 (#de7e0ab5, store #b6a0044a), release tag c3b7430d145ebedb7248e0b92a86780d14c8c211, Debian 13 x86_64, Clang 19.1.7. Verified release SHA256SUMS and reviewed release notes, SECURITY and the installed share/skill/SKILL.md. See SECURITY.md for advisory review.
+# Blood capability probes
 
-Inspected `blood --help`, `blood guide` (language, ownership, effects, concurrency, testing, packages), `blood map --sig 'std.sync.*Channel*' 'std.*Mutex*' std.tasks.for_n_bounded`, `blood pkg search schedule` and `blood pkg add schedule --dry-run`. Schedule would add a Clock grant. Core needs only a saturating deterministic delay and interruptible Tasks waits. Use the standard Clock test providers and explicit counter snapshots instead of pulling in a telemetry stack.
+Use [Blood 0.0.30](packaging.md). Run `scripts/test.sh` from the repository root for SP-01 through SP-06 and the compiler refusal checks. The [language probes](../spikes/language/probes_tests.blood) isolate compiler and runtime behavior. The [Core tests](testing.md) exercise the engine itself.
 
-Run from spikes/language with BLOOD_NO_VERDICT_CACHE=1. `blood check`, `blood test --engine native --skip-tag sim` (5 passed), `blood test --engine vm --tag sim` (1 passed).
+| Probe | Expected behavior |
+|---|---|
+| SP-01 · Typed effects | A scoped worker calls the `Order` binding with a shareable tax service and a typed failure, then a separate worker calls the `Ping` binding with a clock. Neither binding needs a stored callback. |
+| SP-02 · Ownership | Both `Full` and `Closed` return the moved envelope. The caller can send the item recovered from `Full` to a different bounded channel. Both handles are released. |
+| SP-03 · Fan-out | Both subscribers receive the same string contents beyond inline storage. Each owned clone costs space proportional to the payload size. |
+| SP-04 · Drain | One worker on the first queue and two on the second drain 16 items from two full, closed queues. The scheduler can run fewer workers simultaneously. |
+| SP-05 · Retry and cancellation | The second attempt succeeds with the same ID and payload after 10 ms of controlled time. The VM advances `SimClock` during sleep. The native test advances `Clock.Test` explicitly. Both check token cancellation. |
+| SP-06 · Package access | The [consumer](../spikes/packaging/consumer/main.blood) calls the [channel provider](../spikes/packaging/provider/lib.blood) in a shared workspace with empty grants. Test the actual Core import with `scripts/external.sh --git`. Core requires Clock and Scheduler. |
+| SP-07 · Broker | Run `scripts/broker.sh` separately. The [RabbitMQ gate](adr/0004-rabbitmq-gate.md) lists the live routing, confirmation, settlement and recovery checks. |
 
-* SP-01. Inline borrowed closures can carry effects through a generic scoped fork. Order uses Tax and a typed failure, Ping uses Clock. No stored callbacks.
-* SP-02. Moved Envelope returned in both Full and Closed, retried on b. Channel of view str refused with [access] rejected trait_impl, no impl of Portable. Every linear queue released.
-* SP-03. Explicit clone per subscriber, tested beyond inline str length. O(payload bytes × subscriptions) for owned variable sized payloads.
-* SP-04. PoolTasks parallel_for drained two closed, previously full queues with 1+2 workers. 64 maximum independent parallel_for runs, 8 MiB stack per pool worker per guide. Never assume all slots run simultaneously.
-* SP-05. A controlled first failure is retried with the same order ID and payload. The handler asserts both fields on each call and succeeds only on the second call. Deterministic VM sleep advances SimClock by exactly 10 ms. Native explicitly refused the VM case with “the test runs VM fibers”. The separate native test advances Clock.Test by the same delay with PoolTasks. Both probes check token cancellation after the retry. T06 separately checks the actual Core retry loop.
-* SP-06. In spikes/packaging run blood pkg lock, blood --frozen check, blood --frozen test --engine native and blood --frozen run consumer.main. Passed, one test. Standalone Path outside workspace failed (“does not resolve to a workspace member”). Explicit workspace with caps [] worked for the spike. A fetched Core package additionally requires Clock and Scheduler. The [Git consumer](packaging.md) checks the resolved lock and grants. VM refused the channel test (“host effects require native execution”).
-* SP-07. See [broker gate](adr/0004-rabbitmq-gate.md) for the independent, live test matrix.
+## Run only the compiler and package probes
+
+```sh
+export BLOOD_NO_VERDICT_CACHE=1
+(
+  cd spikes/language
+  blood --frozen check
+  blood --frozen lint
+  blood --frozen test --engine native --skip-tag sim
+  blood --frozen test --engine vm --tag sim
+)
+(
+  cd spikes/packaging
+  blood --frozen check
+  blood --frozen test --engine native
+  blood --frozen run consumer.main
+)
+scripts/negative.sh
+```
+
+Expect five native language tests, one VM simulation and one native package test. The consumer exits with status zero. The [negative fixtures](../tests/negative) must fail for the expected diagnostic class.
+
+| Fixture | Expected diagnostic |
+|---|---|
+| `payload` | `type_mismatch` or `argument_type` for a different payload type |
+| `portable` | `trait_impl` because `hemoflux.open<view str>` requires a `Portable` payload |
+| `leak` | `linear_not_consumed` for an unreleased engine |
+| `after_release` | `use_after_move` for calling `app.start()` after `hemoflux.release(move app)` |
+| `provider` | `service_wiring` for a worker service that lacks `Shareable` |
+| `handler_result` | `type_mismatch` for a `serve` handler returning `Status.Accepted` instead of an `Outcome` |
+| `binding_payload` | `type_mismatch` for publishing a `str` when the `hemoflux.binding.on` handler takes `Envelope<u64>` |
+| `binding_engine` | `sealed_field_read` for trying to stop the private engine through `hemoflux.binding.Publisher` |

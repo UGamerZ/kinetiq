@@ -2,5 +2,5 @@ Package {
     name: "stress"
     entry: "stress.main"
     caps: [.Env, .Scheduler, .Stdio, .Clock]
-    deps: [Dep { name: "kinetiq", caps: [.Clock, .Scheduler] }]
+    deps: [Dep { name: "hemoflux", caps: [.Clock, .Scheduler] }]
 }

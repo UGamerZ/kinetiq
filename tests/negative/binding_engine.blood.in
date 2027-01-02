@@ -1,0 +1,5 @@
+namespace negative
+
+pub fn invalid(publisher: hemoflux.binding.Publisher<u64>) needs { hemoflux.Hooks } {
+    let _ = publisher.app.stop()
+}

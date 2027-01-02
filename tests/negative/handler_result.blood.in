@@ -1,0 +1,7 @@
+namespace negative
+
+pub fn invalid(app: hemoflux.Engine<u64>) needs { hemoflux.Hooks, std.tasks.Tasks } {
+    let _ = hemoflux.serve(app) { _event, _id, _n =>
+        hemoflux.Status.Accepted
+    }
+}

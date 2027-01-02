@@ -2,36 +2,13 @@
 
 ## 0.1.0 — release candidate, unreleased
 
+- Adopted Hemoflux as the project name. The [upgrade guide](docs/release-notes.md#upgrading-an-earlier-preview) covers package imports and RabbitMQ queue names.
 - Added typed envelopes, stable versioned routes and immutable subscription settings.
+- Added `hemoflux.binding.on` for one local handler with a scoped publisher and automatic shutdown.
 - Added bounded local queues, fail-fast per-subscription receipts and addressed publication.
 - Added competing workers, limited exponential retry, terminal failure capture, observer layers and cooperative shutdown.
 - Added test fixtures, a bounded interleaving model, native memory stress and raw-channel performance measurements.
 - Added the optional RabbitMQ transport with strict envelopes, bounded confirms, manual settlement, dead lettering and reconnection.
 - Added runnable fan-out, two-stage order and telemetry examples, a private two-process broker demo and Linux/macOS CI.
 
-### Serial validation
-
-- Added cross-engine topology checks, caller-owned publication results and independent worker counters.
-- Closed admission on parent cancellation and prevented a late handler start after a synchronous observer.
-- Bounded reconnect attempts and guarded uncertain broker settlements.
-- Rejected malformed delivery metadata before transport dispatch and checked the complete retry and failure notification sequence.
-- Added sequential performance runs, scheduler diagnostics and an [allocator sensitivity experiment](docs/adr/0008-allocator-sensitivity.md) with a below-target 16 KiB replication.
-
-### Acceptance checks
-
-- Compared 1,500 admission sequences with a reference FIFO model and added concurrent starts, stops, competing runners and nested publication under overload.
-- Published [fresh serial measurements](docs/acceptance-benchmarks.md) with the recorded revision and digests, including results below the optimization reference.
-- Added memory guards, focused fault injection, telemetry overflow tests and broker boundary cases including mixed confirms and partial routing.
-- Fixed cold installs of the admission model and verified Git dependency restore in a second empty cache.
-- Closed unmatched routes during shutdown and checked interruption of a scheduled retry from another task.
-- Tested RabbitMQ dead lettering with the destination missing. Checked the queue type, durability and outstanding messages on the broker.
-
-### Pre-release review
-
-- Fixed a race in which a handler could report success after the drain deadline if the alarm task had not run.
-- Separated publisher locking from worker progress and kept queue and pending accounting consistent under concurrent inspection.
-- Added live, fixed-capacity measurements against both raw Channel and the previous Core. Retained the original burst data.
-- Prevented one-shot RabbitMQ consumers from receiving extra deliveries while settling and closing.
-- Expanded lifecycle, histogram and broker tests. Both broker queues are now checked for every expected event ID.
-
-See [acceptance evidence and pending checks](docs/release-notes.md). The MIT license proposal awaits owner approval.
+See the [release notes](docs/release-notes.md) for compatibility and known limitations.

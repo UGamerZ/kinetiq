@@ -1,2 +1,2 @@
-# Kinetiq
+# Hemoflux
 Read docs/spec-v0.1.0.md, docs/implementation-plan.md and docs/progress.md, then check git status and diff. Preserve local edits and resume at the first outstanding check. Use the pinned Blood release and real native tests for concurrency. No unsafe, FFI, unbounded queues, reflection or hidden callbacks in Core. Keep static wiring, explicit per-route outcomes and cooperative shutdown. Update the checkpoint after substantive changes. No automatic commits, tags, publication or pushes.

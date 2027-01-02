@@ -1,4 +1,4 @@
-namespace kinetiq
+namespace hemoflux
 
 @derive(Copy, Eq, Show)
 pub enum TopologyError { Empty, DuplicateId, AmbiguousSchema }

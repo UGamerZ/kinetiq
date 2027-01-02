@@ -1,6 +1,6 @@
 namespace negative
 
-pub fn invalid() {
-    let queue = std.sync.Channel.new<view str>(1)
-    std.sync.Channel.release(move queue)
+pub fn invalid() -> hemoflux.Engine<view str> fails { hemoflux.ConfigError } {
+    let q = hemoflux.Subscription { id: "a", key: hemoflux.EventKey { name: "a.b", version: 1 } }
+    hemoflux.open<view str>([q], hemoflux.Limits {})?
 }

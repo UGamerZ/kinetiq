@@ -1,0 +1,388 @@
+namespace hemoflux_rabbitmq
+
+@tag("pure")
+test "exchange and queue names separate versions and reject ambiguous segments" {
+    let s = subscription("Order_42")
+    s.id = "accounting.us-east_2"
+    assert s.valid()
+    assert s.queue() == "hemoflux.q.accounting.us-east_2"
+    assert s.dead_queue() == "hemoflux.dead.accounting.us-east_2"
+    assert s.route.exchange() == "hemoflux.e.tests.Order_42.v1"
+    s.route.key.version = 2
+    assert s.route.exchange() == "hemoflux.e.tests.Order_42.v2"
+    for id in ["", ".leading", "trailing.", "two..dots", "orders.*", "a b", "a/b", "é"] {
+        let bad = Subscription { id: id.clone(), ..s.clone() }
+        assert !bad.valid()
+    }
+    s.id = Vec.filled<u8>(180, 97).to_str()?
+    assert s.valid()
+    s.id = Vec.filled<u8>(181, 97).to_str()?
+    assert !s.valid()
+}
+
+@tag("pure")
+test "route rejects out of range window, byte cap and event keys" {
+    let route = subscription("limits").route.clone()
+    let suffix = Vec.filled<u8>(178, 97).to_str()?
+    route.key.name = "x.$suffix"
+    route.window = 64
+    assert route.valid() && route.max_bytes == 1048576
+    for n in [0u64, 65u64] {
+        let bad = Route { window: n, ..route.clone() }
+        assert !bad.valid()
+    }
+    for n in [0u64, 1048577u64] {
+        let bad = Route { max_bytes: n, ..route.clone() }
+        assert !bad.valid()
+    }
+    route.window = 1
+    route.max_bytes = 1
+    assert route.valid()
+    route.key.name = "xx.$suffix"
+    assert !route.valid()
+    route.key.name = "orders.created"
+    route.key.version = 0
+    assert !route.valid()
+}
+
+@tag("pure")
+test "prefetch budget covers every consumer at the exact boundary" {
+    let s = subscription("credits")
+    s.capacity = 6
+    s.concurrency = 3
+    s.prefetch = 3
+    assert s.valid()
+    s.capacity = 5
+    assert !s.valid()
+    s.capacity = 65536
+    s.concurrency = 64
+    s.prefetch = 1025
+    assert s.valid()
+    s.prefetch = 65535
+    assert !s.valid()
+    s.prefetch = 0
+    assert !s.valid()
+    s.prefetch = 1
+    for n in [0u64, 65u64] {
+        let bad = Subscription { concurrency: n, ..s.clone() }
+        assert !bad.valid()
+    }
+    for n in [0u64, 65537u64] {
+        let bad = Subscription { capacity: n, ..s.clone() }
+        assert !bad.valid()
+    }
+}
+
+@tag("pure")
+test "retry limits allow immediate or capped retries and reject invalid policies" {
+    let s = subscription("backoff")
+    s.retry = hemoflux.RetryPolicy { max_attempts: 1, initial_ms: 0, max_ms: 0 }
+    assert s.valid()
+    s.retry = hemoflux.RetryPolicy { max_attempts: 10, initial_ms: 86400000, max_ms: 86400000 }
+    assert s.valid()
+    s.retry.max_ms = 86400001
+    assert !s.valid()
+    s.retry.max_ms = 86399999
+    assert !s.valid()
+    for n in [0u64, 11u64] {
+        s.retry = hemoflux.RetryPolicy { max_attempts: n }
+        assert !s.valid()
+    }
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct WireOrder { note: str, cents: u64 }
+
+@tag("pure")
+test "wire version one preserves strict nested data, escape sequences and trace identity" {
+    let s = subscription("wire")
+    s.route.key.version = 3
+    let e = hemoflux.Envelope {
+        key: s.route.key.clone(), event_id: "id-42", timestamp_ms: 1_800_000_000_123,
+        correlation_id: .Some("line\nbreak"), causation_id: .Some("parent-7"),
+        payload: WireOrder { note: "café \"special\"\\stock", cents: 9_007_199_254_740_993 },
+    }
+    let body = encode(s.route, e)?
+    let copy = decode<WireOrder>(s.route, body)?
+    assert copy.key == e.key && copy.timestamp_ms == e.timestamp_ms && copy.event_id == e.event_id
+    assert copy.correlation_id == e.correlation_id && copy.causation_id == e.causation_id
+    assert copy.payload.note == e.payload.note && copy.payload.cents == e.payload.cents
+    let extra = body.replace("\"cents\":", "\"unexpected\":true,\"cents\":")
+    assert extra != body && (try decode<WireOrder>(s.route, extra)) is .Err(.Json)
+    assert (try decode<u64>(s.route, body)) is .Err(.Json)
+}
+
+@tag("pure")
+test "independent wire fixture checks mandatory fields and absent trace links" {
+    let s = subscription("wire")
+    let body = "{\"event_key\":\"tests.wire\",\"payload\":42,\"schema_version\":1,\"wire_version\":1,\"timestamp_ms\":0,\"event_id\":\"x\"}"
+    let e = decode<u64>(s.route, body)?
+    assert e.payload == 42 && e.key == s.route.key && e.timestamp_ms == 0 && e.event_id == "x"
+    assert e.correlation_id.is_none() && e.causation_id.is_none()
+    let again = decode<u64>(s.route, encode(s.route, e)?)?
+    assert again.correlation_id.is_none() && again.causation_id.is_none()
+    assert (try decode<u64>(s.route, body.replace("\"timestamp_ms\":0,", ""))) is .Err(.Json)
+    assert (try decode<u64>(s.route, body.replace("42", "-1"))) is .Err(.Json)
+    assert (try decode<u64>(s.route, body.replace("\"x\"", "\"\""))) is .Err(.Metadata)
+}
+
+@tag("pure")
+test "event ID limit uses UTF-8 bytes in both directions" {
+    let s = subscription("utf8")
+    let prefix = Vec.filled<u8>(253, 97).to_str()?
+    let e = sample(s, 1)
+    e.event_id = "${prefix}é"
+    assert e.event_id.len() == 255
+    let body = encode(s.route, e)?
+    assert decode<u64>(s.route, body)?.event_id == e.event_id
+    e.event_id = "${prefix}xyZ"
+    assert e.event_id.len() == 256
+    assert (try encode(s.route, e)) is .Err(.Metadata)
+    let too_big = body.replace(prefix, "${prefix}x")
+    assert (try decode<u64>(s.route, too_big)) is .Err(.Metadata)
+    e.event_id = ""
+    assert (try encode(s.route, e)) is .Err(.Metadata)
+}
+
+@tag("pure")
+test "encoded envelope limit is inclusive and a wrong route never passes encoding" {
+    let s = subscription("size")
+    let e = sample(s, 12)
+    let body = encode(s.route, e)?
+    s.route.max_bytes = body.len()
+    assert encode(s.route, e)? == body && decode<u64>(s.route, body)?.payload == 12
+    s.route.max_bytes -= 1
+    assert (try encode(s.route, e)) is .Err(.Size)
+    assert (try decode<u64>(s.route, body)) is .Err(.Size)
+    s.route.max_bytes = body.len()
+    e.key.version += 1
+    assert (try encode(s.route, e)) is .Err(.Schema)
+    e.key = hemoflux.EventKey { name: "other.size", version: 1 }
+    assert (try encode(s.route, e)) is .Err(.Schema)
+}
+
+@tag("pure")
+test "codec checks the route before byte limits and byte limits before JSON" {
+    let s = subscription("precedence")
+    let e = sample(s, 1)
+    let body = encode(s.route, e)?
+    assert decode<u64>(s.route, body)?.event_id == e.event_id
+    s.route.window = 0
+    assert (try encode(s.route, e)) is .Err(.Schema)
+    assert (try decode<u64>(s.route, body)) is .Err(.Schema)
+    s.route.max_bytes = 1
+    assert (try decode<u64>(s.route, "{}")) is .Err(.Schema)
+    s.route.window = 1
+    assert (try decode<u64>(s.route, "{}")) is .Err(.Size)
+    s.route.max_bytes = 2
+    assert (try decode<u64>(s.route, "{}")) is .Err(.Json)
+}
+
+@tag("pure")
+test "codec preserves unsigned timestamp and schema limits without wrapping" {
+    let s = subscription("range")
+    s.route.key.version = std.u64.MAX
+    let max = "18446744073709551615"
+    let body = "{\"wire_version\":1,\"event_key\":\"tests.range\",\"schema_version\":$max,\"timestamp_ms\":$max,\"event_id\":\"id\",\"payload\":0}"
+    let event = decode<u64>(s.route, body)?
+    assert event.key == s.route.key && event.timestamp_ms == std.u64.MAX
+    for field in ["schema_version", "timestamp_ms"] {
+        for invalid in ["-1", "18446744073709551616", "null"] {
+            let malformed = body.replace("\"$field\":$max", "\"$field\":$invalid")
+            assert (try decode<u64>(s.route, malformed)) is .Err(.Json)
+        }
+    }
+}
+
+@tag("pure")
+test "codec rejects duplicate identity fields including escaped spellings" {
+    let s = subscription("identity")
+    let body = "{\"wire_version\":1,\"event_key\":\"tests.identity\",\"schema_version\":1,\"timestamp_ms\":0,\"event_id\":\"first\",\"payload\":42}"
+    let escaped = body.replace("event_id", "event_\\u0069d")
+    assert decode<u64>(s.route, escaped)?.event_id == "first"
+    for source in [body, escaped] {
+        let duplicate = source.replace("\"payload\":", "\"event_id\":\"second\",\"payload\":")
+        assert (try decode<u64>(s.route, duplicate)) is .Err(.Json)
+    }
+}
+
+@tag("pure")
+test "every disposition refuses a stale generation before settlement" {
+    let outcomes: Vec<(Disposition, hemoflux.Settlement)> = [
+        (.Acked, .Ack), (.Nacked("failed"), .Reject), (.Cancelled, .LeaveUnacked),
+        (.Invalid(.Json), .Reject), (.Invalid(.Schema), .Reject),
+        (.Invalid(.Size), .Reject), (.Invalid(.Metadata), .Reject),
+    ]
+    for (disposition, expected) in outcomes {
+        let receipt = Receipt {
+            disposition: disposition.clone(), generation: 8, delivery_tag: 17,
+            redelivered: true, attempts: 1,
+        }
+        assert decision(receipt, 8)? == expected
+        assert (try decision(receipt, 7)) is .Err(.StaleGeneration)
+        assert (try decision(receipt, 9)) is .Err(.StaleGeneration)
+    }
+}
+
+test "invalid topology and invalid batch tail have no partial broker effects" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("preflight")
+        let invalid = subscription("bad_prefetch")
+        invalid.prefetch = 0
+        assert (try declare_all(ch, [])) is .Err(.Config(_))
+        assert (try declare_all(ch, [s.clone(), invalid])) is .Err(.Config(_))
+        assert publish(conn, s.route, sample(s, 1))? == .Unroutable
+        s.declare(ch)?
+        let batch = Vec.new<hemoflux.Envelope<u64>>()
+        assert (try publish_window(conn, s.route, batch)) is .Err(.Argument(_))
+        batch.push(sample(s, 1))
+        let wrong = sample(s, 2)
+        wrong.key.version = 2
+        batch.push(move wrong)
+        assert (try publish_window(conn, s.route, batch)) is .Err(.Argument(_))
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+        assert publish(conn, s.route, sample(s, 3))? == .Confirmed
+        assert ch.queue_declare_passive(s.queue())?.message_count == 1
+    }
+}
+
+test "same event name with two schema versions reaches disjoint queues" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let first = subscription("versioned")
+        let second = first.clone()
+        second.id = "versioned.v2"
+        second.route.key.version = 2
+        declare_all(ch, [first.clone(), second.clone()])?
+        assert publish(conn, second.route, sample(second, 2))? == .Confirmed
+        assert ch.queue_declare_passive(first.queue())?.message_count == 0
+        assert publish(conn, first.route, sample(first, 1))? == .Confirmed
+        for target in [first.clone(), second.clone()] {
+            assert ch.queue_declare_passive(target.queue())?.message_count == 1
+            let got = consume_one<u64>(conn, target, 2000, 1) { e, id, attempt =>
+                if e.payload == target.route.key.version && e.key == target.route.key &&
+                    id == target.id && attempt == 1 { .Success } else { .Cancelled }
+            }?
+            assert got is .Some(r) && r.disposition == .Acked
+            assert ch.queue_declare_passive(target.queue())?.message_count == 0
+            assert ch.queue_declare_passive(target.dead_queue())?.message_count == 0
+        }
+    }
+}
+
+test "64 confirms fit one window and only an ACK replenishes a three-credit consumer" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("full_window")
+        s.route.window = 64
+        s.capacity = 2
+        s.prefetch = 3
+        let consumer = s.subscribe(ch)?
+        let batch = Vec.new<hemoflux.Envelope<u64>>()
+        for i in 0..64 { batch.push(sample(s, i)) }
+        let outcomes = publish_window(conn, s.route, batch)?
+        assert outcomes.len() == 64
+        for status in outcomes { assert status == .Confirmed }
+        batch.push(sample(s, 64))
+        assert (try publish_window(conn, s.route, batch)) is .Err(.Argument(_))
+        let .Some(a) = consumer.next_timeout(2000)? else { fail amqp.Error.Protocol("missing first credit") }
+        let .Some(b) = consumer.next_timeout(2000)? else { fail amqp.Error.Protocol("missing second credit") }
+        let .Some(c) = consumer.next_timeout(2000)? else { fail amqp.Error.Protocol("missing third credit") }
+        assert checked<u64>(s.route, a)?.payload == 0
+        assert checked<u64>(s.route, b)?.payload == 1
+        assert checked<u64>(s.route, c)?.payload == 2
+        assert consumer.next_timeout(100)? == .None
+        assert ch.queue_declare_passive(s.queue())?.message_count == 61
+        ch.ack(b)?
+        let .Some(d) = consumer.next_timeout(2000)? else { fail amqp.Error.Protocol("credit missing after ACK") }
+        assert checked<u64>(s.route, d)?.payload == 3
+        assert consumer.next_timeout(100)? == .None
+        assert ch.queue_declare_passive(s.queue())?.message_count == 60
+        ch.ack(a)?
+        ch.ack(c)?
+        ch.ack(d)?
+        for i in 4..64 {
+            let .Some(item) = consumer.next_timeout(2000)? else { fail amqp.Error.Protocol("missing batch item") }
+            assert checked<u64>(s.route, item)?.payload == i
+            ch.ack(item)?
+        }
+        ch.cancel(consumer.tag())?
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+    }
+}
+
+test "a NACK can coexist with successful routing to another queue in the same window" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_channel()?
+        defer ch.close()
+        let s = subscription("partial_nack")
+        s.declare(ch)?
+        let args = amqp.Table.new().with("x-max-length", 1i32).with("x-overflow", "reject-publish")
+        let limited = "hemoflux.q.partial_nack_limited"
+        ch.queue_declare(limited, amqp.QueueDeclareOptions { arguments: args })?
+        ch.queue_bind(limited, s.route.exchange(), s.route.key.name)?
+        let events = [sample(s, 1), sample(s, 2), sample(s, 3)]
+        let outcomes = publish_window(conn, s.route, events)?
+        assert outcomes == [.Confirmed, .Rejected, .Rejected]
+        assert ch.queue_declare_passive(limited)?.message_count == 1
+        // Blindly republishing the rejected positions would duplicate these deliveries.
+        assert ch.queue_declare_passive(s.queue())?.message_count == 3
+        for i in 1..4 {
+            let result = consume_one<u64>(conn, s, 2000, 1) { e, _, _ =>
+                if e.event_id == "event-$i" && e.payload == i { .Success } else { .Cancelled }
+            }?
+            assert result is .Some(r) && r.disposition == .Acked && !r.redelivered
+        }
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+    }
+}
+
+test "untrusted AMQP properties and direct-to-queue delivery cannot bypass envelope checks" {
+    provide { std.sys.Host, tls.Disabled } {
+        let conn = connect()?
+        defer conn.close()
+        let ch = conn.create_confirm_channel()?
+        defer ch.close()
+        let s = subscription("properties")
+        s.declare(ch)?
+        let e = sample(s, 1)
+        let body = encode(s.route, e)?
+        let props = amqp.Properties {
+            message_id: .Some(e.event_id.clone()), delivery_mode: .Some(.Persistent),
+            content_type: .Some("application/json"),
+        }
+        let _ = ch.publish("", s.queue(), body, props)?
+        for bad in [
+            amqp.Properties { delivery_mode: .None, ..props.clone() },
+            amqp.Properties { content_type: .Some("text/plain"), ..props.clone() },
+            amqp.Properties { message_id: .None, ..props.clone() },
+        ] {
+            let _ = ch.publish(s.route.exchange(), s.route.key.name, body, bad)?
+        }
+        ch.wait_for_confirms()?
+        let calls: u64 = 0
+        for _ in 0..4 {
+            let result = consume_one<u64>(conn, s, 2000, 1) { _, _, _ =>
+                calls += 1
+                .Success
+            }?
+            assert result is .Some(r) && r.attempts == 0 && r.disposition == .Invalid(.Metadata)
+        }
+        assert calls == 0
+        assert ch.queue_declare_passive(s.queue())?.message_count == 0
+        assert ch.queue_declare_passive(s.dead_queue())?.message_count == 4
+    }
+}

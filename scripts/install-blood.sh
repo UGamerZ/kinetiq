@@ -1,8 +1,8 @@
 #!/bin/sh
 # Extract the exact upstream release in a private directory. No system changes.
 set -eu
-version=0.0.28
-dest=${BLOOD_HOME:-"$HOME/.local/kinetiq-blood"}
+version=0.0.30
+dest=${BLOOD_HOME:-"$HOME/.local/hemoflux-blood-0.0.30"}
 
 verify_install() {
     test -x "$1/blood" && test -s "$1/std-store/sysroot.k2" || return 1
@@ -21,23 +21,23 @@ if [ -e "$dest" ] || [ -L "$dest" ]; then
     exit 0
 fi
 
-# From https://github.com/anomalyco/blood/releases/download/v0.0.28/SHA256SUMS.txt
+# From https://github.com/anomalyco/blood/releases/download/v0.0.30/SHA256SUMS.txt
 case "$(uname -sm)" in
     "Linux x86_64")
         host=linux-x86_64
-        hash=6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b ;;
+        hash=634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab ;;
     "Linux aarch64")
         host=linux-arm64
-        hash=657610f36a2c0b04148a651f2f1308f58ef304e11f2991a4b7e0ad2207db1bce ;;
+        hash=db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387 ;;
     "Darwin arm64")
         host=macos-arm64
-        hash=67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1 ;;
+        hash=302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed ;;
     *) echo "No supported Blood $version build for $(uname -sm)" >&2; exit 1 ;;
 esac
 
 parent=$(dirname "$dest")
 mkdir -p "$parent"
-tmp=$(mktemp -d "$parent/.kinetiq-installer.XXXXXXXX")
+tmp=$(mktemp -d "$parent/.hemoflux-installer.XXXXXXXX")
 cleanup() {
     # Only our private, temporary extraction may contain read-only directories.
     if [ -d "$tmp/release" ]; then

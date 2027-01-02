@@ -14,39 +14,39 @@ priv layer Demonstration: Archive {
     }
 }
 
-priv fn handle(event: kinetiq.Envelope<Sample>, id: str, attempt: u64) -> kinetiq.Outcome needs { Archive } {
+priv fn handle(event: hemoflux.Envelope<Sample>, id: str, attempt: u64) -> hemoflux.Outcome needs { Archive } {
     if id == "archive" {
         try { Archive.save(event.payload, attempt)? } catch {
-            WriteError.Busy => return kinetiq.Outcome.Retryable("busy")
-            WriteError.Invalid => return kinetiq.Outcome.Permanent("out of range")
+            WriteError.Busy => return hemoflux.Outcome.Retryable("busy")
+            WriteError.Invalid => return hemoflux.Outcome.Permanent("out of range")
         }
     }
-    kinetiq.Outcome.Success
+    hemoflux.Outcome.Success
 }
 
-pub fn main() fails { kinetiq.ConfigError, std.sys.IoError } {
-    provide { std.tasks.PoolTasks, std.sys.SystemStdio, std.sys.Clock.Live, Demonstration, kinetiq_diagnostics.Buffered } {
-        let key = kinetiq.EventKey { name: "sensor.sample", version: 1 }
-        let app = kinetiq.open<Sample>([
-            kinetiq.Subscription { id: "archive", key: key.clone(), capacity: 3,
-                retry: kinetiq.RetryPolicy { initial_ms: 2 } },
-            kinetiq.Subscription { id: "alerts", key: key.clone(), capacity: 2, concurrency: 2 }
-        ], kinetiq.Limits {})?
-        defer kinetiq.release(move app)
+pub fn main() fails { hemoflux.ConfigError, std.sys.IoError } {
+    provide { std.tasks.PoolTasks, std.sys.SystemStdio, std.sys.Clock.Live, Demonstration, hemoflux_diagnostics.Buffered } {
+        let key = hemoflux.EventKey { name: "sensor.sample", version: 1 }
+        let app = hemoflux.open<Sample>([
+            hemoflux.Subscription { id: "archive", key: key.clone(), capacity: 3,
+                retry: hemoflux.RetryPolicy { initial_ms: 2 } },
+            hemoflux.Subscription { id: "alerts", key: key.clone(), capacity: 2, concurrency: 2 }
+        ], hemoflux.Limits {})?
+        defer hemoflux.release(move app)
         assert app.start() == .Started
         // Hold consumers until the burst ends to demonstrate deterministic overload.
         for i in 1..=4 {
-            let receipt = app.try_publish(kinetiq.Envelope {
+            let receipt = app.try_publish(hemoflux.Envelope {
                 event_id: "sensor-$i", key: key.clone(), payload: Sample { reading: i },
-                timestamp_ms: (std.sys.Clock.wall().ns / 1000000).to_u64()
+                timestamp_ms: (std.num.max(std.sys.Clock.wall().ns, 0i64) / 1000000).to_u64()
             })
             if i == 3 { assert receipt.status == .Partial }
             if i == 4 { assert receipt.status == .Rejected }
             std.sys.Stdio.eprintln("sensor-$i $receipt")
         }
         assert app.stop()
-        let r = kinetiq.serve(app, handle)
-        let log = kinetiq_diagnostics.Buffer.drain()
+        let r = hemoflux.serve(app, handle)
+        let log = hemoflux_diagnostics.Buffer.drain()
         assert r.accepted == 5 && r.rejected == 3 && r.retries == 1
         assert r.completed == 4 && r.failed == 1 && r.not_drained == 0
         assert log.failures.len() == 1 && log.failures[0].event_id == "sensor-3"

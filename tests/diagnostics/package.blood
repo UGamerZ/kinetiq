@@ -1,0 +1,9 @@
+Package {
+    name: "hemoflux_diagnostics_tests"
+    caps: []
+    test_caps: [.Clock, .Scheduler]
+    test_deps: [
+        Dep { name: "hemoflux", caps: [.Clock, .Scheduler] }
+        Dep { name: "hemoflux_diagnostics", caps: [.Clock, .Scheduler] }
+    ]
+}

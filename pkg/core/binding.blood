@@ -1,0 +1,57 @@
+namespace hemoflux.binding
+
+/// One local subscription. The event name also serves as its stable ID.
+@derive(Copy)
+pub struct Options {
+    pub version: u64 = 1
+    pub concurrency: u64 = 1
+    pub retries: u64 = 2
+    pub capacity: u64 = 64
+    pub timeout_ms: u64 = 0
+}
+
+@derive(Copy)
+pub struct Publisher<T> {
+    priv app: view hemoflux.Engine<T>
+    priv key: view hemoflux.EventKey
+}
+
+/// Borrow the payload so the caller can retry a refused offer with the same ID.
+pub fn Publisher.try_publish<T: std.Portable + std.Clone>(
+    p: Publisher<T>, event_id: str, timestamp_ms: u64, payload: T
+) -> hemoflux.Receipt needs { hemoflux.Hooks } {
+    p.app.try_publish(hemoflux.Envelope {
+        event_id: event_id.clone(), key: p.key.to_owned(), timestamp_ms, payload: payload.clone()
+    })
+}
+
+/// Run one local handler with PoolTasks. Retries exclude the first attempt.
+/// Returning from the producer closes admission and starts drain.
+pub fn on<T: std.Portable + std.Shareable + std.Clone>(
+    name: str,
+    handler: (hemoflux.Envelope<T>, str, u64) -> hemoflux.Outcome from {},
+    options: Options = Options {},
+    produce: Publisher<T> -> () from {}
+) -> hemoflux.ShutdownReport from {} needs { std.tasks.Tasks, hemoflux.Hooks } fails { hemoflux.ConfigError } {
+    // Core counts the first attempt. Check before adding to avoid overflow.
+    if options.retries > 9 { fail .InvalidPolicy }
+    let key = hemoflux.EventKey { name: name.clone(), version: options.version }
+    let sub = hemoflux.Subscription {
+        id: name.clone(), key: key.clone(), concurrency: options.concurrency,
+        capacity: options.capacity, timeout_ms: options.timeout_ms,
+        retry: hemoflux.RetryPolicy { max_attempts: options.retries + 1 }
+    }
+    let app = hemoflux.open<T>([sub], hemoflux.Limits {})?
+    defer hemoflux.release(move app)
+    let _ = app.start()
+    scope {
+        let producer = fork {
+            if !std.tasks.scope_cancelled() { produce(Publisher { app, key }) }
+            let _ = app.stop()
+        }
+        let _ = hemoflux.serve(app, handler)
+        std.tasks.Task.join_ok(move producer)
+        // Parent cancellation can stop workers before the last offer is rejected.
+        app.report()
+    }
+}

@@ -1,4 +1,4 @@
-namespace kinetiq
+namespace hemoflux
 
 @derive(Copy, Eq, Show)
 pub enum Stage { Enqueued, Rejected, Started, Retrying, Succeeded, Failed, Cancelled, Shutdown }

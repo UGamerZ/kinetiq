@@ -1,8 +1,8 @@
 /// RabbitMQ adapter. Each subscription owns a durable queue in a dedicated vhost.
-namespace kinetiq_rabbitmq
+namespace hemoflux_rabbitmq
 
 pub struct Route {
-    pub key: kinetiq.EventKey,
+    pub key: hemoflux.EventKey,
     pub max_bytes: u64 = 1_048_576,
     pub window: u64 = 1,
 }
@@ -13,7 +13,7 @@ pub struct Subscription {
     pub capacity: u64 = 64,
     pub concurrency: u64 = 1,
     pub prefetch: u16 = 1,
-    pub retry: kinetiq.RetryPolicy = kinetiq.RetryPolicy {},
+    pub retry: hemoflux.RetryPolicy = hemoflux.RetryPolicy {},
 }
 
 priv fn valid_name(name: str) -> bool {
@@ -26,7 +26,7 @@ priv fn valid_name(name: str) -> bool {
 }
 
 pub fn Route.valid(route: Route) -> bool {
-    route.key.name.len() <= 180 && kinetiq.valid_key(route.key) &&
+    route.key.name.len() <= 180 && hemoflux.valid_key(route.key) &&
         route.max_bytes > 0 && route.max_bytes <= 1_048_576 && route.window > 0 && route.window <= 64
 }
 
@@ -37,9 +37,9 @@ pub fn Subscription.valid(s: Subscription) -> bool {
         s.retry.max_attempts >= 1 && s.retry.max_attempts <= 10 && s.retry.initial_ms <= s.retry.max_ms && s.retry.max_ms <= 86400000
 }
 
-pub fn Route.exchange(route: Route) -> str { "kinetiq.e.${route.key.name}.v${route.key.version}" }
-pub fn Subscription.queue(s: Subscription) -> str { "kinetiq.q.${s.id}" }
-pub fn Subscription.dead_queue(s: Subscription) -> str { "kinetiq.dead.${s.id}" }
+pub fn Route.exchange(route: Route) -> str { "hemoflux.e.${route.key.name}.v${route.key.version}" }
+pub fn Subscription.queue(s: Subscription) -> str { "hemoflux.q.${s.id}" }
+pub fn Subscription.dead_queue(s: Subscription) -> str { "hemoflux.dead.${s.id}" }
 
 pub fn Subscription.declare(s: Subscription, ch: amqp.Channel) needs { amqp.Io } fails { amqp.Error } {
     if !s.valid() { fail .Config("invalid subscription") }
@@ -59,8 +59,8 @@ pub fn Subscription.subscribe(s: Subscription, ch: amqp.Channel) -> amqp.Consume
     ch.consume(s.queue())?
 }
 
-pub fn capabilities() -> kinetiq.Capabilities {
-    kinetiq.Capabilities { volatile: false, confirms: true, manual_ack: true }
+pub fn capabilities() -> hemoflux.Capabilities {
+    hemoflux.Capabilities { volatile: false, confirms: true, manual_ack: true }
 }
 
 /// Validate the whole local definition before creating any broker objects.
